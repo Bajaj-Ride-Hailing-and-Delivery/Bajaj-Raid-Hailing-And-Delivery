@@ -1,6 +1,6 @@
 """
 Django settings for Smart Bajaj Ride-Hailing & Delivery System backend.
-Configured for PostgreSQL 15 (Local & Cloud Neon.tech), Django REST Framework, SimpleJWT, DRF Throttling, In-Memory Caching, and custom User Model.
+Configured for PostgreSQL 15 (Local & Cloud Neon.tech), Django REST Framework, SimpleJWT, DRF Throttling, In-Memory Caching, WhiteNoise Static Files, and custom User Model.
 """
 
 from pathlib import Path
@@ -50,6 +50,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -134,10 +135,12 @@ USE_I18N = True
 USE_TZ = True
 
 
-# Static & Media files
+# Static & Media files (WhiteNoise production static asset serving)
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
