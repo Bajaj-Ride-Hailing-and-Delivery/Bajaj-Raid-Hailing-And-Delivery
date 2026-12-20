@@ -1,9 +1,9 @@
 /**
  * Django REST API Client for Smart Bajaj Next.js Admin Dashboard
- * Connects directly to Django backend at http://127.0.0.1:8000/api/
+ * Connects directly to Live Render Cloud Backend at https://bajaj-raid-hailing-and-delivery.onrender.com/api
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://bajaj-raid-hailing-and-delivery.onrender.com/api';
 
 async function getHeaders() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('django_access_token') : null;
