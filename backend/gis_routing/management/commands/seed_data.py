@@ -4,13 +4,32 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from gis_routing.models import Landmark, Junction, RoadSegment, RoadClass
 from trips.models import Tariff
+from users.models import User
 
 class Command(BaseCommand):
-    help = 'Seeds 157 Debre Markos Landmarks, Road Graph Junctions, Segments with actual surface types & conditions, and Tariffs into PostgreSQL.'
+    help = 'Seeds 157 Debre Markos Landmarks, Road Graph Junctions, Segments with actual surface types & conditions, Tariffs, and Default Admin into PostgreSQL.'
 
     @transaction.atomic
     def handle(self, *args, **options):
         self.stdout.write(self.style.SUCCESS('Seeding complete Debre Markos Road Network & Surface Condition Dataset...'))
+
+        # 0. Ensure Default Admin Superuser Exists for Cloud Testing
+        admin_user, created = User.objects.get_or_create(
+            username='admin',
+            defaults={
+                'email': 'admin@debremarkos.edu.et',
+                'role': 'admin',
+                'full_name': 'System Administrator',
+                'is_staff': True,
+                'is_superuser': True,
+            }
+        )
+        admin_user.set_password('adminpassword123')
+        admin_user.save()
+        if created:
+            self.stdout.write(self.style.SUCCESS('Created default superuser: admin / adminpassword123'))
+        else:
+            self.stdout.write(self.style.SUCCESS('Default superuser admin verified.'))
 
         # 1. Seed Active Tariff
         tariff, created = Tariff.objects.get_or_create(
