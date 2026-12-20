@@ -1,0 +1,64 @@
+from rest_framework.test import APITestCase
+from rest_framework import status
+from gis_routing.models import Landmark, Junction, RoadSegment, RoadClass
+from trips.models import Tariff
+
+class GISRoutingTests(APITestCase):
+
+    def setUp(self):
+        # Create test tariff
+        Tariff.objects.create(
+            name='Test Tariff',
+            base_fare_etb=20.0,
+            delivery_base_fare_etb=25.0,
+            per_km_rate_etb=10.0,
+            min_fare_etb=30.0,
+            is_active=True
+        )
+
+        # Create road class
+        rc = RoadClass.objects.create(name='primary', base_speed_kmh=40.0)
+
+        # Create junctions & segments
+        j1 = Junction.objects.create(junction_id='J1', name='Piassa', latitude=10.3357, longitude=37.7285)
+        j2 = Junction.objects.create(junction_id='J2', name='Shewa Ber', latitude=10.3420, longitude=37.7310)
+
+        RoadSegment.objects.create(
+            name='Piassa -> Shewa Ber',
+            road_class=rc,
+            start_junction=j1,
+            end_junction=j2,
+            distance_meters=850.0,
+            surface_type='asphalt',
+            condition_index='good',
+            speed_limit_kmh=35.0,
+            is_bidirectional=True
+        )
+
+    def test_dijkstra_routing_fare_estimation(self):
+        """Tests Dijkstra shortest path routing and fare calculation."""
+        url = '/api/gis/estimate-fare/'
+        data = {
+            'pickup_latitude': 10.3357,
+            'pickup_longitude': 37.7285,
+            'dropoff_latitude': 10.3420,
+            'dropoff_longitude': 37.7310,
+            'is_delivery': False
+        }
+        response = self.client.post(url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['routing_method'], 'dijkstra_road_network')
+        self.assertGreaterEqual(response.data['fare_etb'], 30.0)
+
+    def test_out_of_bounds_coordinate_validation(self):
+        """Tests that coordinates outside Debre Markos bounds are rejected (400 Bad Request)."""
+        url = '/api/gis/estimate-fare/'
+        data = {
+            'pickup_latitude': 0.0,
+            'pickup_longitude': 0.0,
+            'dropoff_latitude': 10.3420,
+            'dropoff_longitude': 37.7310,
+            'is_delivery': False
+        }
+        response = self.client.post(url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

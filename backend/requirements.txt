@@ -1,0 +1,10 @@
+Django>=5.0
+djangorestframework
+djangorestframework-simplejwt
+django-cors-headers
+drf-yasg
+psycopg2-binary
+dj-database-url
+gunicorn
+python-dotenv
+Pillow

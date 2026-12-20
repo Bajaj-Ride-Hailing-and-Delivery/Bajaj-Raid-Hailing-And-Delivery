@@ -1,0 +1,25 @@
+# Python & Django Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment & Secret files
+.env
+.env.local
+
+# Virtual Environments
+venv/
+env/
+ENV/
+
+# Database & SQLite files
+*.sqlite3
+*.db
+
+# Media & User Uploaded Files
+media/
+media/driver_docs/
+
+# IDE files
+.idea/
+.vscode/

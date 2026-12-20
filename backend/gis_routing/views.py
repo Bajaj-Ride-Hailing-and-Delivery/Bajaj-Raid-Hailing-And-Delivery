@@ -1,0 +1,214 @@
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+from django.db.models import Q
+from django.core.cache import cache
+from drf_yasg.utils import swagger_auto_schema
+
+from .models import Landmark, RoadSegment
+from .serializers import LandmarkSerializer, RoadSegmentSerializer, RouteEstimateInputSerializer
+from .routing_engine import DijkstraRouter, haversine_distance_meters
+from users.permissions import IsAdminRole
+from trips.models import Tariff
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def list_landmarks(request):
+    """Lists or searches landmarks using high-performance Django SQL database filtering with in-memory caching."""
+    query = request.query_params.get('search', '').strip()
+    category = request.query_params.get('category', '').strip()
+    kebele = request.query_params.get('kebele', '').strip()
+
+    cache_key = f"landmarks_{query}_{category}_{kebele}"
+    cached_data = cache.get(cache_key)
+    if cached_data is not None:
+        return Response(cached_data, status=status.HTTP_200_OK)
+
+    landmarks = Landmark.objects.all()
+
+    if category:
+        landmarks = landmarks.filter(category=category)
+    if kebele:
+        landmarks = landmarks.filter(kebele=kebele)
+
+    if query:
+        landmarks = landmarks.filter(
+            Q(name_en__icontains=query) |
+            Q(name_am__icontains=query) |
+            Q(kebele__icontains=query)
+        )
+
+    serializer = LandmarkSerializer(landmarks, many=True)
+    cache.set(cache_key, serializer.data, timeout=900)  # Cache for 15 minutes
+    return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def get_nearest_landmarks(request):
+    """
+    Nearest Landmark Auto-Finder API.
+    Given lat and lng query params, returns the 3 closest Debre Markos landmarks with distance in meters.
+    """
+    try:
+        lat = float(request.query_params['lat'])
+        lng = float(request.query_params['lng'])
+    except (KeyError, ValueError, TypeError):
+        return Response({'error': 'Valid lat and lng query parameters required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    landmarks = Landmark.objects.all()
+    results = []
+
+    for lm in landmarks:
+        dist_m = haversine_distance_meters(lat, lng, lm.latitude, lm.longitude)
+        lm_data = LandmarkSerializer(lm).data
+        lm_data['distance_meters'] = round(dist_m, 1)
+        results.append(lm_data)
+
+    results.sort(key=lambda x: x['distance_meters'])
+    top_3 = results[:3]
+
+    return Response({
+        'query_coordinates': {'latitude': lat, 'longitude': lng},
+        'nearest_landmarks': top_3
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def get_landmarks_by_kebele(request):
+    """
+    Groups all Debre Markos landmarks by Kebele sector with in-memory caching.
+    """
+    cached_data = cache.get("landmarks_by_kebele_all")
+    if cached_data is not None:
+        return Response(cached_data, status=status.HTTP_200_OK)
+
+    kebeles = Landmark.objects.values_list('kebele', flat=True).distinct().order_by('kebele')
+    grouped_data = {}
+
+    for k in kebeles:
+        lms = Landmark.objects.filter(kebele=k)
+        grouped_data[k] = LandmarkSerializer(lms, many=True).data
+
+    response_data = {
+        'total_kebeles': len(kebeles),
+        'total_landmarks': Landmark.objects.count(),
+        'landmarks_by_kebele': grouped_data
+    }
+    cache.set("landmarks_by_kebele_all", response_data, timeout=900)
+    return Response(response_data, status=status.HTTP_200_OK)
+
+
+@swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def estimate_route_fare(request):
+    """
+    Calculates Dijkstra shortest path, travel time, and ETB fare.
+    Input validated via RouteEstimateInputSerializer.
+    """
+    serializer = RouteEstimateInputSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    data = serializer.validated_data
+    router = DijkstraRouter()
+    result = router.calculate_route_and_fare(
+        data['pickup_latitude'],
+        data['pickup_longitude'],
+        data['dropoff_latitude'],
+        data['dropoff_longitude'],
+        is_delivery=data['is_delivery']
+    )
+
+    return Response(result, status=status.HTTP_200_OK)
+
+
+@swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def benchmark_routing_algorithm(request):
+    """
+    Empirical Thesis Research Benchmark:
+    Compares Dijkstra Road Network Travel-Time Routing vs. Euclidean Straight-Line Distance Matching.
+    Calculates distance difference, travel time savings, and surface roughness impact (Hypotheses H1 & H2).
+    """
+    serializer = RouteEstimateInputSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    data = serializer.validated_data
+    p_lat = data['pickup_latitude']
+    p_lng = data['pickup_longitude']
+    d_lat = data['dropoff_latitude']
+    d_lng = data['dropoff_longitude']
+    is_delivery = data['is_delivery']
+
+    router = DijkstraRouter()
+    dijkstra_result = router.calculate_route_and_fare(p_lat, p_lng, d_lat, d_lng, is_delivery=is_delivery)
+
+    # Calculate Straight-Line Euclidean Baseline
+    direct_meters = haversine_distance_meters(p_lat, p_lng, d_lat, d_lng)
+    euclidean_km = round(direct_meters / 1000.0, 2)
+    euclidean_minutes = round((euclidean_km / 25.0) * 60.0, 1)  # Fixed 25 km/h average
+
+    tariff = Tariff.objects.filter(is_active=True).first() or Tariff()
+    euclidean_fare, _ = tariff.calculate_fare(euclidean_km, is_delivery=is_delivery)
+
+    # Statistical Comparison
+    time_diff_minutes = round(euclidean_minutes - dijkstra_result['duration_minutes'], 1)
+    distance_detour_km = round(dijkstra_result['distance_km'] - euclidean_km, 2)
+
+    return Response({
+        'research_objective': 'Debre Markos Smart Bajaj Routing Engine Evaluation (Hypotheses H1 & H2)',
+        'dijkstra_road_network': dijkstra_result,
+        'euclidean_straight_line': {
+            'distance_km': euclidean_km,
+            'duration_minutes': euclidean_minutes,
+            'fare_etb': euclidean_fare,
+            'routing_method': 'straight_line_euclidean'
+        },
+        'empirical_comparison': {
+            'distance_detour_km': distance_detour_km,
+            'time_savings_minutes': max(0.0, time_diff_minutes),
+            'road_roughness_adaptation': 'Dijkstra route selects smooth asphalt roads to minimize transit time'
+        }
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def admin_list_road_segments(request):
+    """Lists all Debre Markos road segments with surface types and condition indices (Protected: Admin Only)."""
+    segments = RoadSegment.objects.all()
+    serializer = RoadSegmentSerializer(segments, many=True)
+    return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def admin_update_road_segment(request, segment_id):
+    """Updates surface type or condition index of an existing road segment (Protected: Admin Only). Clears GIS cache."""
+    try:
+        seg = RoadSegment.objects.get(id=segment_id)
+        if 'surface_type' in request.data:
+            seg.surface_type = request.data['surface_type']
+        if 'condition_index' in request.data:
+            seg.condition_index = request.data['condition_index']
+        if 'speed_limit_kmh' in request.data:
+            seg.speed_limit_kmh = float(request.data['speed_limit_kmh'])
+        if 'is_bidirectional' in request.data:
+            seg.is_bidirectional = bool(request.data['is_bidirectional'])
+        seg.save()
+
+        # Clear cache on update
+        cache.clear()
+
+        return Response({
+            'message': 'Road segment updated successfully and cache invalidated.',
+            'segment': RoadSegmentSerializer(seg).data
+        }, status=status.HTTP_200_OK)
+    except RoadSegment.DoesNotExist:
+        return Response({'error': 'Road segment not found.'}, status=status.HTTP_404_NOT_FOUND)

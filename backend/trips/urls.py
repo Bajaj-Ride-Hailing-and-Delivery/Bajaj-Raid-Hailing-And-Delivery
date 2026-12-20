@@ -1,0 +1,20 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    path('request/', views.create_trip_request, name='create_trip_request'),
+    path('available/', views.available_trips_feed, name='available_trips_feed'),
+    path('history/', views.get_user_trip_history, name='get_user_trip_history'),
+    path('<uuid:trip_id>/accept/', views.accept_trip, name='accept_trip'),
+    path('<uuid:trip_id>/status/', views.update_trip_status, name='update_trip_status'),
+    path('<uuid:trip_id>/verify-otp/', views.verify_delivery_otp, name='verify_delivery_otp'),
+    path('<uuid:trip_id>/rate/', views.submit_passenger_rating, name='submit_passenger_rating'),
+    path('<uuid:trip_id>/cancel/', views.cancel_trip, name='cancel_trip'),
+    path('<uuid:trip_id>/receipt/', views.generate_trip_receipt, name='generate_trip_receipt'),
+    path('<uuid:trip_id>/sos/', views.trigger_sos_alert, name='trigger_sos_alert'),
+    path('admin/kpi-overview/', views.admin_kpi_overview, name='admin_kpi_overview'),
+    path('admin/demand-heatmap/', views.admin_demand_heatmap, name='admin_demand_heatmap'),
+    path('admin/sos-alerts/', views.admin_sos_alerts, name='admin_sos_alerts'),
+    path('admin/trip-logs/', views.admin_trip_logs, name='admin_trip_logs'),
+    path('admin/tariff/', views.admin_tariff_management, name='admin_tariff_management'),
+]

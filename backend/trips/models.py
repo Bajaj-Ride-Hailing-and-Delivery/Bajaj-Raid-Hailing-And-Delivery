@@ -1,0 +1,152 @@
+from django.db import models
+from users.models import User, DriverProfile
+from gis_routing.models import Landmark
+from django.utils import timezone
+import uuid
+import secrets
+
+class Tariff(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=50, default='Standard Debre Markos Bajaj Tariff')
+    base_fare_etb = models.FloatField(default=20.0)
+    delivery_base_fare_etb = models.FloatField(default=25.0)
+    per_km_rate_etb = models.FloatField(default=10.0)
+    min_fare_etb = models.FloatField(default=30.0)
+    road_condition_surcharge_etb = models.FloatField(default=5.0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def calculate_fare(self, distance_km, is_delivery=False, has_rough_road=False, is_peak_hour=False):
+        """Calculates fare with road condition surcharge and peak-hour surge pricing (1.2x)."""
+        base = self.delivery_base_fare_etb if is_delivery else self.base_fare_etb
+        dist_cost = distance_km * self.per_km_rate_etb
+        surcharge = self.road_condition_surcharge_etb if has_rough_road else 0.0
+        subtotal = base + dist_cost + surcharge
+
+        # Dynamic Peak-Hour Surge Pricing (1.2x multiplier during morning 7-9 AM or evening 5-7 PM rush)
+        surge_multiplier = 1.2 if is_peak_hour else 1.0
+        total = subtotal * surge_multiplier
+        return round(max(self.min_fare_etb, total), 2), surge_multiplier
+
+    def __str__(self):
+        return f"Tariff {self.name} - Base: {self.base_fare_etb} ETB"
+
+
+class Trip(models.Model):
+    TRIP_TYPES = (
+        ('ride', 'Passenger Ride'),
+        ('delivery', 'Parcel Delivery'),
+    )
+
+    STATUS_CHOICES = (
+        ('requested', 'Requested'),
+        ('accepted', 'Accepted by Driver'),
+        ('arrived', 'Driver Arrived at Pickup'),
+        ('started', 'Trip Started'),
+        ('completed', 'Trip Completed'),
+        ('cancelled', 'Cancelled'),
+    )
+
+    # Allowed sequential state transitions
+    VALID_TRANSITIONS = {
+        'requested': ['accepted', 'cancelled'],
+        'accepted': ['arrived', 'cancelled'],
+        'arrived': ['started', 'cancelled'],
+        'started': ['completed'],
+        'completed': [],
+        'cancelled': []
+    }
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    passenger = models.ForeignKey(User, on_delete=models.CASCADE, related_name='passenger_trips')
+    driver = models.ForeignKey(DriverProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='driver_trips')
+
+    trip_type = models.CharField(max_length=20, choices=TRIP_TYPES, default='ride')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='requested')
+
+    # Locations
+    pickup_landmark_name = models.CharField(max_length=150)
+    dropoff_landmark_name = models.CharField(max_length=150)
+    pickup_latitude = models.FloatField()
+    pickup_longitude = models.FloatField()
+    dropoff_latitude = models.FloatField()
+    dropoff_longitude = models.FloatField()
+
+    # Metrics & Fares
+    distance_km = models.FloatField(default=0.0)
+    estimated_duration_minutes = models.FloatField(default=0.0)
+    fare_amount_etb = models.FloatField(default=0.0)
+    surge_multiplier = models.FloatField(default=1.0)
+    payment_method = models.CharField(max_length=20, default='cash')
+
+    # Delivery-specific recipient security handshake (4-digit OTP) & brute force counter
+    recipient_name = models.CharField(max_length=150, blank=True, null=True)
+    recipient_phone = models.CharField(max_length=20, blank=True, null=True)
+    delivery_code = models.CharField(max_length=4, blank=True, null=True)
+    is_delivery_verified = models.BooleanField(default=False)
+    otp_failed_attempts = models.IntegerField(default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def can_transition_to(self, new_status):
+        """Validates sequential trip state transitions."""
+        allowed = self.VALID_TRANSITIONS.get(self.status, [])
+        return new_status in allowed
+
+    def generate_delivery_code(self):
+        """Generates a cryptographically secure 4-digit recipient PIN code."""
+        self.delivery_code = f"{secrets.randbelow(10000):04d}"
+        return self.delivery_code
+
+    def __str__(self):
+        return f"Trip {self.id} [{self.trip_type.upper()}] - {self.pickup_landmark_name} -> {self.dropoff_landmark_name} ({self.status})"
+
+
+class TripStateLog(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='state_logs')
+    status = models.CharField(max_length=20)
+    timestamp = models.DateTimeField(auto_now_add=True)
+    note = models.CharField(max_length=255, blank=True, null=True)
+
+    def __str__(self):
+        return f"{self.trip.id} transitioned to {self.status} at {self.timestamp}"
+
+
+class EmergencyAlert(models.Model):
+    """SOS Panic Button Log for Passenger & Driver Safety."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='emergency_alerts')
+    triggered_by = models.ForeignKey(User, on_delete=models.CASCADE)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    status = models.CharField(max_length=20, default='active')  # 'active', 'resolved'
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"SOS Alert on Trip {self.trip.id} by {self.triggered_by.username} at {self.created_at}"
+
+
+class Rating(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip = models.OneToOneField(Trip, on_delete=models.CASCADE, related_name='rating')
+    passenger = models.ForeignKey(User, on_delete=models.CASCADE)
+    driver = models.ForeignKey(DriverProfile, on_delete=models.CASCADE)
+    score = models.IntegerField(default=5)  # 1 to 5 stars
+    comment = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Rating {self.score}★ for Driver {self.driver.full_name}"
+
+
+class CancellationLog(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE)
+    cancelled_by_role = models.CharField(max_length=20)  # 'passenger' or 'driver'
+    reason = models.TextField()
+    timestamp = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Cancellation for {self.trip.id} by {self.cancelled_by_role}"

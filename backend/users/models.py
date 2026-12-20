@@ -1,0 +1,101 @@
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+import uuid
+
+class User(AbstractUser):
+    ROLE_CHOICES = (
+        ('passenger', 'Passenger'),
+        ('driver', 'Driver'),
+        ('admin', 'Administrator'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    phone_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='passenger')
+    full_name = models.CharField(max_length=150, blank=True)
+    is_approved = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.username} ({self.role})"
+
+
+class DriverProfile(models.Model):
+    STATUS_CHOICES = (
+        ('pending', 'Pending Review'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='driver_profile')
+    full_name = models.CharField(max_length=150)
+    phone_number = models.CharField(max_length=20)
+    license_number = models.CharField(max_length=50)
+    kebele_id_number = models.CharField(max_length=50)
+    vehicle_plate = models.CharField(max_length=30)
+    bajaj_model = models.CharField(max_length=50, default='Bajaj RE')
+    kebele = models.CharField(max_length=50, blank=True, default='Kebele 01')
+
+    # Live driver location & state
+    is_online = models.BooleanField(default=False)
+    current_latitude = models.FloatField(null=True, blank=True)
+    current_longitude = models.FloatField(null=True, blank=True)
+    average_rating = models.FloatField(default=5.0)
+    total_trips_completed = models.IntegerField(default=0)
+    total_cancellations = models.IntegerField(default=0)
+
+    # Financial Ledger (Driver Wallet & 10% Municipal Platform Commission)
+    wallet_balance_etb = models.FloatField(default=0.0)
+    total_commission_paid_etb = models.FloatField(default=0.0)
+
+    # Document approval status & Quality flagging
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    rejection_reason = models.TextField(blank=True, null=True)
+    is_flagged_for_review = models.BooleanField(default=False)
+    flag_reason = models.CharField(max_length=255, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def check_quality_flag(self):
+        """Auto-flags driver for municipal admin review if rating < 3.5 stars or cancellations > 3."""
+        if self.average_rating < 3.5:
+            self.is_flagged_for_review = True
+            self.flag_reason = f'Low average rating ({self.average_rating}★)'
+        elif self.total_cancellations > 3:
+            self.is_flagged_for_review = True
+            self.flag_reason = f'Excessive trip cancellations ({self.total_cancellations} cancelled)'
+        else:
+            self.is_flagged_for_review = False
+            self.flag_reason = None
+        self.save()
+
+    def process_trip_completion(self, fare_amount_etb, commission_rate=0.10):
+        """Processes 10% municipal commission and updates driver net earnings."""
+        commission_etb = round(fare_amount_etb * commission_rate, 2)
+        net_driver_earnings = round(fare_amount_etb - commission_etb, 2)
+        self.wallet_balance_etb += net_driver_earnings
+        self.total_commission_paid_etb += commission_etb
+        self.total_trips_completed += 1
+        self.save()
+        return commission_etb, net_driver_earnings
+
+    def __str__(self):
+        return f"Driver {self.full_name} - {self.vehicle_plate} ({self.status})"
+
+
+class DriverDocument(models.Model):
+    DOC_TYPES = (
+        ('kebele_id', 'Kebele ID'),
+        ('driving_license', 'Driving Licence'),
+        ('vehicle_libre', 'Vehicle Libre Ownership'),
+        ('selfie', 'Driver Photo'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    driver = models.ForeignKey(DriverProfile, on_delete=models.CASCADE, related_name='documents')
+    doc_type = models.CharField(max_length=30, choices=DOC_TYPES)
+    document_file = models.FileField(upload_to='driver_docs/')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.driver.full_name} - {self.doc_type}"
