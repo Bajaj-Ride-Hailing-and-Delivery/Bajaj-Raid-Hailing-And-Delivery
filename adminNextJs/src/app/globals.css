@@ -1,0 +1,138 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #0a0a0a;
+  --foreground: #f4f4f5;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Neo-Brutalist Custom Utilities */
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Solid clean background (dots removed) */
+  .bg-grid-dots {
+    background-image: none;
+  }
+
+  .bg-grid-dots-dark {
+    background-image: none;
+  }
+
+  .bg-crosshatch {
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(255, 199, 44, 0.06),
+      rgba(255, 199, 44, 0.06) 10px,
+      transparent 10px,
+      transparent 20px
+    );
+  }
+
+  /* Neo-Brutalist Shadows */
+  .neo-shadow-sm {
+    box-shadow: 3px 3px 0px 0px #000000;
+  }
+
+  .neo-shadow {
+    box-shadow: 5px 5px 0px 0px #000000;
+  }
+
+  .neo-shadow-lg {
+    box-shadow: 8px 8px 0px 0px #000000;
+  }
+
+  .neo-shadow-gold,
+  .neo-shadow-blue {
+    box-shadow: 6px 6px 0px 0px #FFC72C;
+  }
+
+  .neo-shadow-white {
+    box-shadow: 6px 6px 0px 0px #FFFFFF;
+  }
+
+  /* Tactile Interactive Button */
+  .neo-btn {
+    border: 3px solid #000000;
+    box-shadow: 4px 4px 0px 0px #000000;
+    transition: all 0.12s ease-in-out;
+  }
+
+  .neo-btn:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0px 0px #000000;
+  }
+
+  .neo-btn:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0px 0px #000000;
+  }
+
+  /* Tactile Interactive Card */
+  .neo-card {
+    border: 3px solid #000000;
+    box-shadow: 6px 6px 0px 0px #000000;
+    transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .neo-card:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 8px 8px 0px 0px #000000;
+  }
+
+  /* Dark mode card variants */
+  .neo-card-dark {
+    border: 3px solid #27272a;
+    box-shadow: 6px 6px 0px 0px #FFC72C;
+  }
+}
+
+/* Continuous Marquee Ticker */
+@keyframes ticker {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ticker {
+  display: flex;
+  width: 200%;
+  animation: ticker 32s linear infinite;
+}
+
+.animate-ticker:hover {
+  animation-play-state: paused;
+}
+
+/* Custom Neo-Brutalist Scrollbar */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: #000000;
+  border-left: 2px solid #27272a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #FFC72C;
+  border: 2px solid #000000;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #f59e0b;
+}
