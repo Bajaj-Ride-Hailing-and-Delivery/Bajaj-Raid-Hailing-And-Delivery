@@ -161,7 +161,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Row(
-                                        mainAxisAlignment: MainAxisAlignment.between,
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
                                           Text(
                                             '${trip['trip_type'].toUpperCase()} REQUEST',
@@ -213,7 +213,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.between,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('${trip['trip_type'].toUpperCase()} - ${status.toUpperCase()}', style: const TextStyle(fontWeight: FontWeight.bold)),
                         IconButton(
