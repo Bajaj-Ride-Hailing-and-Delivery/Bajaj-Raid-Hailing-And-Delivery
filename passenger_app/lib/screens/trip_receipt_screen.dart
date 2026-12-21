@@ -99,7 +99,7 @@ class _TripReceiptScreenState extends State<TripReceiptScreen> {
                           _buildRow('Road Surcharge', 'ETB ${_receipt!['itemized_fare_breakdown']['road_condition_surcharge_etb']}'),
                           const Divider(height: 24),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.between,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               const Text('TOTAL ETB PAID', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                               Text(
@@ -120,7 +120,7 @@ class _TripReceiptScreenState extends State<TripReceiptScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.between,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(color: Colors.grey, fontSize: 13)),
           Text(value ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
