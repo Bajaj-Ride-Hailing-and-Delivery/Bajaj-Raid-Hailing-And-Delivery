@@ -4,17 +4,17 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from gis_routing.models import Landmark, Junction, RoadSegment, RoadClass
 from trips.models import Tariff
-from users.models import User
+from users.models import User, DriverProfile
 
 class Command(BaseCommand):
-    help = 'Seeds 157 Debre Markos Landmarks, Road Graph Junctions, Segments with actual surface types & conditions, Tariffs, and Default Admin into PostgreSQL.'
+    help = 'Seeds 157 Debre Markos Landmarks, Road Graph Junctions, Segments with actual surface types & conditions, Tariffs, and Default Demo Accounts into PostgreSQL.'
 
     @transaction.atomic
     def handle(self, *args, **options):
         self.stdout.write(self.style.SUCCESS('Seeding complete Debre Markos Road Network & Surface Condition Dataset...'))
 
-        # 0. Ensure Default Admin Superuser Exists for Cloud Testing
-        admin_user, created = User.objects.get_or_create(
+        # 0. Ensure Default Demo Accounts Exist (Admin, Passenger, Driver)
+        admin_user, _ = User.objects.get_or_create(
             username='admin',
             defaults={
                 'email': 'admin@debremarkos.edu.et',
@@ -26,10 +26,45 @@ class Command(BaseCommand):
         )
         admin_user.set_password('adminpassword123')
         admin_user.save()
-        if created:
-            self.stdout.write(self.style.SUCCESS('Created default superuser: admin / adminpassword123'))
-        else:
-            self.stdout.write(self.style.SUCCESS('Default superuser admin verified.'))
+
+        pass_user, _ = User.objects.get_or_create(
+            username='passenger',
+            defaults={
+                'phone_number': '+251911000000',
+                'role': 'passenger',
+                'full_name': 'Abebe Passenger',
+            }
+        )
+        pass_user.set_password('password123')
+        pass_user.save()
+
+        drv_user, _ = User.objects.get_or_create(
+            username='driver',
+            defaults={
+                'phone_number': '+251922000000',
+                'role': 'driver',
+                'full_name': 'Kebede Driver',
+            }
+        )
+        drv_user.set_password('password123')
+        drv_user.save()
+
+        DriverProfile.objects.update_or_create(
+            user=drv_user,
+            defaults={
+                'full_name': 'Kebede Driver',
+                'phone_number': '+251922000000',
+                'license_number': 'DL-DM-1234',
+                'kebele_id_number': 'K-01-999',
+                'vehicle_plate': '3-AM-12345',
+                'bajaj_model': 'Bajaj RE 205',
+                'status': 'approved',
+                'is_online': True,
+                'current_latitude': 10.3357,
+                'current_longitude': 37.7285,
+            }
+        )
+        self.stdout.write(self.style.SUCCESS('Seeded default demo accounts: admin, passenger, driver.'))
 
         # 1. Seed Active Tariff
         tariff, created = Tariff.objects.get_or_create(
@@ -83,7 +118,7 @@ class Command(BaseCommand):
 
             self.stdout.write(self.style.SUCCESS(f'Successfully seeded {count} Debre Markos landmarks into PostgreSQL!'))
 
-        # 4. Seed Debre Markos Road Network Junction Nodes (Using local Adebabay name)
+        # 4. Seed Debre Markos Road Network Junction Nodes
         junctions_data = [
             ('J_PIASSA', 'አደባባይ (Adebabay Central Roundabout)', 10.3357, 37.7285),
             ('J_SHEWA_BER', 'Shewa Ber Hub Junction', 10.3420, 37.7310),
