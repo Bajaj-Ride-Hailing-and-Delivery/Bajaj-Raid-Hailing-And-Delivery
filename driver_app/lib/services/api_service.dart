@@ -165,7 +165,7 @@ class ApiService {
   // 8. Get Driver Trip History
   static Future<List<dynamic>> getDriverHistory() async {
     try {
-      final token = awaitgetToken();
+      final token = await getToken();
       final response = await http.get(
         Uri.parse('$baseUrl/trips/history/'),
         headers: {
