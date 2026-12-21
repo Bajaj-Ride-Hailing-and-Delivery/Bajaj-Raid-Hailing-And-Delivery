@@ -1,0 +1,80 @@
+name: Build Smart Bajaj Flutter APKs
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-passenger:
+    name: Build Passenger APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.x'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies (Passenger App)
+        run: |
+          cd passenger_app
+          flutter pub get
+
+      - name: Build Android APK (Passenger App)
+        run: |
+          cd passenger_app
+          flutter build apk --release
+
+      - name: Upload Passenger APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-bajaj-passenger-apk
+          path: passenger_app/build/app/outputs/flutter-apk/app-release.apk
+
+  build-driver:
+    name: Build Driver APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.x'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies (Driver App)
+        run: |
+          cd driver_app
+          flutter pub get
+
+      - name: Build Android APK (Driver App)
+        run: |
+          cd driver_app
+          flutter build apk --release
+
+      - name: Upload Driver APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-bajaj-driver-apk
+          path: driver_app/build/app/outputs/flutter-apk/app-release.apk
