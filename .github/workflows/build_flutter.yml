@@ -23,6 +23,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.22.x'
           channel: 'stable'
 
       - name: Install Dependencies (Passenger App)
@@ -33,7 +34,7 @@ jobs:
       - name: Build Android APK (Passenger App)
         run: |
           cd passenger_app
-          flutter build apk --release --android-skip-build-dependency-validation
+          flutter build apk --release
 
       - name: Upload Passenger APK Artifact
         uses: actions/upload-artifact@v4
@@ -57,6 +58,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.22.x'
           channel: 'stable'
 
       - name: Install Dependencies (Driver App)
@@ -67,7 +69,7 @@ jobs:
       - name: Build Android APK (Driver App)
         run: |
           cd driver_app
-          flutter build apk --release --android-skip-build-dependency-validation
+          flutter build apk --release
 
       - name: Upload Driver APK Artifact
         uses: actions/upload-artifact@v4
