@@ -20,11 +20,21 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.22.x'
           channel: 'stable'
+          cache: true
 
       - name: Install Dependencies (Passenger App)
         run: |
@@ -35,6 +45,8 @@ jobs:
         run: |
           cd passenger_app
           flutter build apk --release
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=false"
 
       - name: Upload Passenger APK Artifact
         uses: actions/upload-artifact@v4
@@ -55,11 +67,21 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.22.x'
           channel: 'stable'
+          cache: true
 
       - name: Install Dependencies (Driver App)
         run: |
@@ -70,6 +92,8 @@ jobs:
         run: |
           cd driver_app
           flutter build apk --release
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=false"
 
       - name: Upload Driver APK Artifact
         uses: actions/upload-artifact@v4
