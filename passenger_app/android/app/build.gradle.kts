@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.smartbajaj.passenger.passenger_app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 34
     ndkVersion = "25.1.8937393"
 
     compileOptions {
