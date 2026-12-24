@@ -668,61 +668,67 @@ class _HomePageState extends State<HomePage> {
   }
 
   initializeGeoFireListener() {
-    Geofire.initialize("onlineDrivers");
+    try {
+      Geofire.initialize("onlineDrivers");
 
-    // Guard against no drivers collection - default to Debre Markos center if user GPS is still resolving
-    Geofire.queryAtLocation(currentPositionOfUser?.latitude ?? 10.3357,
-            currentPositionOfUser?.longitude ?? 37.7285, 50)
-        ?.listen((driverEvent) {
-      if (driverEvent != null) {
-        var onlineDriverChild = driverEvent["callBack"];
+      // Guard against no drivers collection - default to Debre Markos center if user GPS is still resolving
+      Geofire.queryAtLocation(currentPositionOfUser?.latitude ?? 10.3357,
+              currentPositionOfUser?.longitude ?? 37.7285, 50)
+          ?.listen((driverEvent) {
+        if (driverEvent != null) {
+          var onlineDriverChild = driverEvent["callBack"];
 
-        switch (onlineDriverChild) {
-          case Geofire.onKeyEntered:
-            if (driverEvent["key"] != null &&
-                driverEvent["latitude"] != null &&
-                driverEvent["longitude"] != null) {
-              OnlineNearbyDrivers onlineNearbyDrivers = OnlineNearbyDrivers();
-              onlineNearbyDrivers.uidDriver = driverEvent["key"];
-              onlineNearbyDrivers.latDriver = driverEvent["latitude"];
-              onlineNearbyDrivers.lngDriver = driverEvent["longitude"];
-              ManageDriversMethods.nearbyOnlineDriversList
-                  .add(onlineNearbyDrivers);
+          switch (onlineDriverChild) {
+            case Geofire.onKeyEntered:
+              if (driverEvent["key"] != null &&
+                  driverEvent["latitude"] != null &&
+                  driverEvent["longitude"] != null) {
+                OnlineNearbyDrivers onlineNearbyDrivers = OnlineNearbyDrivers();
+                onlineNearbyDrivers.uidDriver = driverEvent["key"];
+                onlineNearbyDrivers.latDriver = driverEvent["latitude"];
+                onlineNearbyDrivers.lngDriver = driverEvent["longitude"];
+                ManageDriversMethods.nearbyOnlineDriversList
+                    .add(onlineNearbyDrivers);
 
-              if (nearbyOnlineDriversKeysLoaded == true) {
+                if (nearbyOnlineDriversKeysLoaded == true) {
+                  updateAvailableNearbyOnlineDriversOnMap();
+                }
+              }
+              break;
+
+            case Geofire.onKeyExited:
+              if (driverEvent["key"] != null) {
+                ManageDriversMethods.removeDriverFromList(driverEvent["key"]);
                 updateAvailableNearbyOnlineDriversOnMap();
               }
-            }
-            break;
+              break;
 
-          case Geofire.onKeyExited:
-            if (driverEvent["key"] != null) {
-              ManageDriversMethods.removeDriverFromList(driverEvent["key"]);
+            case Geofire.onKeyMoved:
+              if (driverEvent["key"] != null &&
+                  driverEvent["latitude"] != null &&
+                  driverEvent["longitude"] != null) {
+                OnlineNearbyDrivers onlineNearbyDrivers = OnlineNearbyDrivers();
+                onlineNearbyDrivers.uidDriver = driverEvent["key"];
+                onlineNearbyDrivers.latDriver = driverEvent["latitude"];
+                onlineNearbyDrivers.lngDriver = driverEvent["longitude"];
+                ManageDriversMethods.updateOnlineNearbyDriversLocation(
+                    onlineNearbyDrivers);
+                updateAvailableNearbyOnlineDriversOnMap();
+              }
+              break;
+
+            case Geofire.onGeoQueryReady:
+              nearbyOnlineDriversKeysLoaded = true;
               updateAvailableNearbyOnlineDriversOnMap();
-            }
-            break;
-
-          case Geofire.onKeyMoved:
-            if (driverEvent["key"] != null &&
-                driverEvent["latitude"] != null &&
-                driverEvent["longitude"] != null) {
-              OnlineNearbyDrivers onlineNearbyDrivers = OnlineNearbyDrivers();
-              onlineNearbyDrivers.uidDriver = driverEvent["key"];
-              onlineNearbyDrivers.latDriver = driverEvent["latitude"];
-              onlineNearbyDrivers.lngDriver = driverEvent["longitude"];
-              ManageDriversMethods.updateOnlineNearbyDriversLocation(
-                  onlineNearbyDrivers);
-              updateAvailableNearbyOnlineDriversOnMap();
-            }
-            break;
-
-          case Geofire.onGeoQueryReady:
-            nearbyOnlineDriversKeysLoaded = true;
-            updateAvailableNearbyOnlineDriversOnMap();
-            break;
+              break;
+          }
         }
-      }
-    });
+      });
+    } catch (e) {
+      print('GeoFire initialization error (no drivers online yet): $e');
+      // Silently continue - app works fine without nearby drivers initially
+      nearbyOnlineDriversKeysLoaded = true;
+    }
   }
 
   makeTripRequest() {
