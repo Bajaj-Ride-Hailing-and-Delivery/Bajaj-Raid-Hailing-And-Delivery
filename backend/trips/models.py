@@ -12,18 +12,26 @@ class Tariff(models.Model):
     delivery_base_fare_etb = models.FloatField(default=25.0)
     per_km_rate_etb = models.FloatField(default=10.0)
     min_fare_etb = models.FloatField(default=30.0)
+    # Per-condition road adjustment rates (SRS FR-CORE-10)
+    good_road_adjustment_etb = models.FloatField(default=0.0)
+    rough_road_adjustment_etb = models.FloatField(default=5.0)
+    poor_road_adjustment_etb = models.FloatField(default=10.0)
+    # Kept for backward compatibility with existing receipts
     road_condition_surcharge_etb = models.FloatField(default=5.0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    def calculate_fare(self, distance_km, is_delivery=False, has_rough_road=False, is_peak_hour=False):
-        """Calculates fare with road condition surcharge and peak-hour surge pricing (1.2x)."""
+    def calculate_fare(self, distance_km, is_delivery=False, road_condition='good', is_peak_hour=False):
+        """Calculates fare with per-condition road adjustment and peak-hour surge pricing (1.2x)."""
         base = self.delivery_base_fare_etb if is_delivery else self.base_fare_etb
         dist_cost = distance_km * self.per_km_rate_etb
-        surcharge = self.road_condition_surcharge_etb if has_rough_road else 0.0
+        if road_condition == 'poor':
+            surcharge = self.poor_road_adjustment_etb
+        elif road_condition in ('rough', 'damaged'):
+            surcharge = self.rough_road_adjustment_etb
+        else:
+            surcharge = self.good_road_adjustment_etb
         subtotal = base + dist_cost + surcharge
-
-        # Dynamic Peak-Hour Surge Pricing (1.2x multiplier during morning 7-9 AM or evening 5-7 PM rush)
         surge_multiplier = 1.2 if is_peak_hour else 1.0
         total = subtotal * surge_multiplier
         return round(max(self.min_fare_etb, total), 2), surge_multiplier
@@ -75,9 +83,11 @@ class Trip(models.Model):
     # Metrics & Fares
     distance_km = models.FloatField(default=0.0)
     estimated_duration_minutes = models.FloatField(default=0.0)
-    fare_amount_etb = models.FloatField(default=0.0)
+    fare_estimate_etb = models.FloatField(default=0.0)   # locked at booking (SRS BR-05)
+    fare_amount_etb = models.FloatField(default=0.0)     # finalised at completion
     surge_multiplier = models.FloatField(default=1.0)
     payment_method = models.CharField(max_length=20, default='cash')
+    cancelled_by = models.CharField(max_length=10, blank=True, null=True)  # 'passenger'|'driver'|'system'
 
     # Delivery-specific recipient security handshake (4-digit OTP) & brute force counter
     recipient_name = models.CharField(max_length=150, blank=True, null=True)
@@ -106,6 +116,7 @@ class Trip(models.Model):
 class TripStateLog(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='state_logs')
+    from_status = models.CharField(max_length=20, blank=True, null=True)
     status = models.CharField(max_length=20)
     timestamp = models.DateTimeField(auto_now_add=True)
     note = models.CharField(max_length=255, blank=True, null=True)

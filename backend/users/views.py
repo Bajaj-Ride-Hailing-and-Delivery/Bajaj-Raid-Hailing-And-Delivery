@@ -276,3 +276,100 @@ def admin_approve_driver(request, driver_id):
         }, status=status.HTTP_200_OK)
     except DriverProfile.DoesNotExist:
         return Response({'error': 'Driver profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def admin_suspend_driver(request, driver_id):
+    """Suspends or reinstates an active driver (Protected: Admin Only)."""
+    action = request.data.get('action')  # 'suspend' or 'reinstate'
+    reason = request.data.get('reason', '').strip()
+
+    try:
+        driver = DriverProfile.objects.get(id=driver_id)
+
+        if action == 'suspend':
+            if not reason:
+                return Response({'error': 'A suspension reason is required.'}, status=status.HTTP_400_BAD_REQUEST)
+            driver.status = 'suspended'
+            driver.rejection_reason = reason
+            driver.is_online = False
+        elif action == 'reinstate':
+            driver.status = 'approved'
+            driver.rejection_reason = None
+        else:
+            return Response({'error': 'Action must be "suspend" or "reinstate".'}, status=status.HTTP_400_BAD_REQUEST)
+
+        driver.save()
+        return Response({
+            'message': f'Driver {action}d successfully.',
+            'driver': DriverProfileSerializer(driver, context={'request': request}).data
+        }, status=status.HTTP_200_OK)
+    except DriverProfile.DoesNotExist:
+        return Response({'error': 'Driver profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([IsAuthenticated])
+def user_profile(request):
+    """Gets or updates the authenticated user's profile (Protected: All roles)."""
+    user = request.user
+
+    if request.method == 'GET':
+        data = {
+            'id': str(user.id),
+            'username': user.username,
+            'full_name': user.full_name,
+            'phone_number': user.phone_number,
+            'emergency_contact': user.emergency_contact,
+            'role': user.role,
+            'is_approved': user.is_approved,
+        }
+        if hasattr(user, 'driver_profile'):
+            data['driver_profile'] = DriverProfileSerializer(
+                user.driver_profile, context={'request': request}
+            ).data
+        return Response(data, status=status.HTTP_200_OK)
+
+    elif request.method == 'PUT':
+        if 'full_name' in request.data:
+            user.full_name = request.data['full_name'].strip()
+        if 'emergency_contact' in request.data:
+            user.emergency_contact = request.data['emergency_contact'].strip()
+        if 'fcm_token' in request.data:
+            user.fcm_token = request.data['fcm_token'].strip()
+        user.save()
+        return Response({'message': 'Profile updated successfully.'}, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsDriverRole])
+def driver_toggle_online(request):
+    """Toggles driver online/offline availability (Protected: Approved Driver Only)."""
+    try:
+        driver = request.user.driver_profile
+    except Exception:
+        return Response({'error': 'Driver profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if driver.status not in ('approved',):
+        return Response(
+            {'error': 'Only approved drivers can go online.'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    is_online = request.data.get('is_online')
+    if is_online is None:
+        # Toggle if no value given
+        driver.is_online = not driver.is_online
+    else:
+        driver.is_online = bool(is_online)
+
+    # Also update FCM token if provided
+    if 'fcm_token' in request.data:
+        driver.fcm_token = request.data['fcm_token']
+
+    driver.save()
+    return Response({
+        'message': f'Driver is now {"online" if driver.is_online else "offline"}.',
+        'is_online': driver.is_online
+    }, status=status.HTTP_200_OK)

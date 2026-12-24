@@ -14,6 +14,8 @@ class User(AbstractUser):
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='passenger')
     full_name = models.CharField(max_length=150, blank=True)
     is_approved = models.BooleanField(default=True)
+    fcm_token = models.TextField(blank=True, null=True)
+    emergency_contact = models.CharField(max_length=20, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -24,6 +26,7 @@ class DriverProfile(models.Model):
     STATUS_CHOICES = (
         ('pending', 'Pending Review'),
         ('approved', 'Approved'),
+        ('suspended', 'Suspended'),
         ('rejected', 'Rejected'),
     )
 
@@ -35,7 +38,9 @@ class DriverProfile(models.Model):
     kebele_id_number = models.CharField(max_length=50)
     vehicle_plate = models.CharField(max_length=30)
     bajaj_model = models.CharField(max_length=50, default='Bajaj RE')
+    vehicle_photo = models.FileField(upload_to='vehicle_photos/', blank=True, null=True)
     kebele = models.CharField(max_length=50, blank=True, default='Kebele 01')
+    fcm_token = models.TextField(blank=True, null=True)
 
     # Live driver location & state
     is_online = models.BooleanField(default=False)

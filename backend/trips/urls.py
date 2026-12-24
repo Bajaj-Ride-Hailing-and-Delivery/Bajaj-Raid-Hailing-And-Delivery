@@ -5,6 +5,7 @@ urlpatterns = [
     path('request/', views.create_trip_request, name='create_trip_request'),
     path('available/', views.available_trips_feed, name='available_trips_feed'),
     path('history/', views.get_user_trip_history, name='get_user_trip_history'),
+    path('earnings/', views.driver_earnings, name='driver_earnings'),
     path('<uuid:trip_id>/accept/', views.accept_trip, name='accept_trip'),
     path('<uuid:trip_id>/status/', views.update_trip_status, name='update_trip_status'),
     path('<uuid:trip_id>/verify-otp/', views.verify_delivery_otp, name='verify_delivery_otp'),

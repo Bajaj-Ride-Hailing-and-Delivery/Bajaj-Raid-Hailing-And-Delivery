@@ -1,0 +1,688 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_geofire/flutter_geofire.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:driver_app/global/global.dart';
+import 'package:driver_app/providers/registration_provider.dart';
+
+import '../../methods/map_theme_methods.dart';
+import '../../pushNotifications/push_notification.dart';
+import '../../helpers/map_tile_provider.dart';
+import 'package:flutter_map/flutter_map.dart' as fmap;
+import 'package:latlong2/latlong.dart' as osm;
+import '../../widgets/debre_markos_map.dart';
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  final Completer<GoogleMapController> googleMapCompleterController =
+      Completer<GoogleMapController>();
+  GoogleMapController? controllerGoogleMap;
+  Position? currentPositionOfDriver;
+  final fmap.MapController osmMapController = fmap.MapController();
+
+  List<fmap.Marker> _getOsmMarkers() {
+    List<fmap.Marker> list = [];
+    if (currentPositionOfDriver != null) {
+      list.add(
+        fmap.Marker(
+          point: osm.LatLng(currentPositionOfDriver!.latitude,
+              currentPositionOfDriver!.longitude),
+          width: 44,
+          height: 44,
+          child: Image.asset("assets/images/tracking.png"),
+        ),
+      );
+    }
+    return list;
+  }
+
+  List<fmap.CircleMarker> _getOsmCircles() {
+    if (currentPositionOfDriver == null) return [];
+    return [
+      fmap.CircleMarker(
+        point: osm.LatLng(currentPositionOfDriver!.latitude,
+            currentPositionOfDriver!.longitude),
+        radius: 35,
+        useRadiusInMeter: true,
+        color: Colors.blueAccent.withOpacity(0.18),
+        borderColor: Colors.blueAccent,
+        borderStrokeWidth: 1.5,
+      ),
+    ];
+  }
+  Color colorToShow = Colors.green;
+  String titleToShow = "GO ONLINE NOW";
+  bool isDriverAvailable = false;
+  DatabaseReference? newTripRequestReference;
+  MapThemeMethods themeMethods = MapThemeMethods();
+  Set<Marker> markersSet = <Marker>{};
+  Set<Circle> circlesSet = <Circle>{};
+  final DebreMarkosTileProvider _debreMarkosTileProvider = DebreMarkosTileProvider();
+  BitmapDescriptor? driverCarIcon;
+  MapType currentMapType = MapType.none; // Defaults to high-resolution Debre Markos street tiles
+
+  makeDriverLocationIcon() {
+    if (driverCarIcon == null) {
+      ImageConfiguration configuration =
+          createLocalImageConfiguration(context, size: const Size(45, 45));
+      BitmapDescriptor.fromAssetImage(
+              configuration, "assets/images/tracking.png")
+          .then((iconImage) {
+        if (mounted) {
+          setState(() {
+            driverCarIcon = iconImage;
+          });
+          if (currentPositionOfDriver != null) {
+            _updateDriverLocationMarker(
+              LatLng(currentPositionOfDriver!.latitude,
+                  currentPositionOfDriver!.longitude),
+              currentPositionOfDriver!.heading,
+            );
+          }
+        }
+      }).catchError((_) {});
+    }
+  }
+
+  void _updateDriverLocationMarker(LatLng latLng, double heading) {
+    Marker driverMarker = Marker(
+      markerId: const MarkerId("driverCarMarker"),
+      position: latLng,
+      rotation: heading,
+      flat: true,
+      anchor: const Offset(0.5, 0.5),
+      icon: driverCarIcon ??
+          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+      infoWindow: InfoWindow(
+        title: "የእኔ ታክሲ / My Taxi",
+        snippet: isDriverAvailable
+            ? "Online • ዝግጁ (Debre Markos)"
+            : "Offline • አልበራም (Debre Markos)",
+      ),
+    );
+
+    Circle driverLocationCircle = Circle(
+      circleId: const CircleId("driverLocationCircle"),
+      center: latLng,
+      radius: 50,
+      strokeWidth: 2,
+      strokeColor: Colors.blueAccent,
+      fillColor: Colors.blueAccent.withOpacity(0.2),
+    );
+
+    if (mounted) {
+      setState(() {
+        markersSet = {
+          ...markersSet.where((m) => m.markerId.value != "driverCarMarker"),
+          driverMarker,
+        };
+        circlesSet = {
+          ...circlesSet.where((c) => c.circleId.value != "driverLocationCircle"),
+          driverLocationCircle,
+        };
+      });
+    }
+  }
+
+  getCurrentLiveLocationOfDriver() async {
+    try {
+      Position positionOfUser = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.bestForNavigation,
+          timeLimit: const Duration(seconds: 5));
+      currentPositionOfDriver = positionOfUser;
+    } catch (_) {
+      try {
+        currentPositionOfDriver = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+    }
+
+    if (currentPositionOfDriver == null) {
+      currentPositionOfDriver = Position(
+        longitude: 37.7285,
+        latitude: 10.3357,
+        timestamp: DateTime.now(),
+        accuracy: 10,
+        altitude: 2400,
+        altitudeAccuracy: 10,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      );
+    }
+    driverCurrentPosition = currentPositionOfDriver;
+
+    LatLng positionOfUserInLatLng = LatLng(
+        currentPositionOfDriver!.latitude, currentPositionOfDriver!.longitude);
+
+    _updateDriverLocationMarker(
+        positionOfUserInLatLng, currentPositionOfDriver!.heading);
+
+    CameraPosition cameraPosition =
+        CameraPosition(target: positionOfUserInLatLng, zoom: 15.5);
+    try {
+      controllerGoogleMap
+          ?.animateCamera(CameraUpdate.newCameraPosition(cameraPosition))
+          .catchError((_) {});
+    } catch (_) {}
+
+    try {
+      osmMapController.move(
+        osm.LatLng(currentPositionOfDriver!.latitude,
+            currentPositionOfDriver!.longitude),
+        15.5,
+      );
+    } catch (_) {}
+  }
+
+  _loadDriverStatus() async {
+    // Fresh app startup defaults to OFFLINE so driver can cleanly toggle online
+    setState(() {
+      isDriverAvailable = false;
+      colorToShow = Colors.green;
+      titleToShow = "GO ONLINE NOW";
+    });
+    try {
+      SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('isDriverAvailable', false);
+    } catch (_) {}
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      try {
+        Geofire.removeLocation(user.uid);
+        FirebaseDatabase.instance
+            .ref()
+            .child("onlineDrivers")
+            .child(user.uid)
+            .remove();
+        FirebaseDatabase.instance
+            .ref()
+            .child("drivers")
+            .child(user.uid)
+            .child("status")
+            .set("offline");
+      } catch (_) {}
+    }
+  }
+
+  _saveDriverStatus(bool status) async {
+    try {
+      SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('isDriverAvailable', status);
+    } catch (_) {}
+  }
+
+  goOnlineNow() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    if (currentPositionOfDriver == null) {
+      currentPositionOfDriver = Position(
+        longitude: 37.7285,
+        latitude: 10.3357,
+        timestamp: DateTime.now(),
+        accuracy: 10,
+        altitude: 2400,
+        altitudeAccuracy: 10,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      );
+    }
+    driverCurrentPosition = currentPositionOfDriver;
+
+    //all drivers who are Available for new trip requests
+    try {
+      Geofire.initialize("onlineDrivers");
+      Geofire.setLocation(
+        user.uid,
+        currentPositionOfDriver!.latitude,
+        currentPositionOfDriver!.longitude,
+      );
+    } catch (_) {}
+
+    // Resilient direct update to onlineDrivers and driver status
+    try {
+      FirebaseDatabase.instance
+          .ref()
+          .child("onlineDrivers")
+          .child(user.uid)
+          .set({
+        "g": "scfffb",
+        "l": [
+          currentPositionOfDriver!.latitude,
+          currentPositionOfDriver!.longitude,
+        ]
+      });
+      FirebaseDatabase.instance
+          .ref()
+          .child("drivers")
+          .child(user.uid)
+          .child("status")
+          .set("online");
+    } catch (_) {}
+
+    newTripRequestReference = FirebaseDatabase.instance
+        .ref()
+        .child("drivers")
+        .child(user.uid)
+        .child("newTripStatus");
+    newTripRequestReference?.set("waiting");
+
+    String? activeNotifiedTripId;
+    newTripRequestReference?.onValue.listen((event) {
+      if (event.snapshot.value != null) {
+        String newStatus = event.snapshot.value.toString();
+        if (newStatus != "waiting" &&
+            newStatus != "cancelled" &&
+            newStatus != "timeout" &&
+            newStatus != "ended" &&
+            newStatus != "accepted" &&
+            newStatus.isNotEmpty) {
+          if (activeNotifiedTripId != newStatus) {
+            activeNotifiedTripId = newStatus;
+            PushNotificationSystem().retrieveTripRequestInfo(newStatus, context);
+          }
+        } else if (newStatus == "waiting" ||
+            newStatus == "ended" ||
+            newStatus == "timeout" ||
+            newStatus == "cancelled") {
+          activeNotifiedTripId = null;
+        }
+      }
+    });
+  }
+
+  setAndGetLocationUpdates() {
+    positionStreamHomePage = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 2,
+      ),
+    ).listen((Position position) {
+      currentPositionOfDriver = position;
+
+      if (isDriverAvailable == true && FirebaseAuth.instance.currentUser != null) {
+        String uid = FirebaseAuth.instance.currentUser!.uid;
+        try {
+          Geofire.setLocation(
+            uid,
+            currentPositionOfDriver!.latitude,
+            currentPositionOfDriver!.longitude,
+          );
+          FirebaseDatabase.instance
+              .ref()
+              .child("onlineDrivers")
+              .child(uid)
+              .child("l")
+              .set([
+            currentPositionOfDriver!.latitude,
+            currentPositionOfDriver!.longitude,
+          ]);
+        } catch (_) {}
+      }
+
+      LatLng positionLatLng = LatLng(position.latitude, position.longitude);
+      _updateDriverLocationMarker(positionLatLng, position.heading);
+      try {
+        controllerGoogleMap
+            ?.animateCamera(CameraUpdate.newLatLng(positionLatLng))
+            .catchError((_) {});
+      } catch (_) {}
+
+      try {
+        osmMapController.move(
+          osm.LatLng(position.latitude, position.longitude),
+          osmMapController.camera.zoom,
+        );
+      } catch (_) {}
+    });
+  }
+
+  goOfflineNow() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      try {
+        Geofire.removeLocation(user.uid);
+      } catch (e) {
+        debugPrint("Geofire removeLocation error: $e");
+      }
+      try {
+        FirebaseDatabase.instance
+            .ref()
+            .child("onlineDrivers")
+            .child(user.uid)
+            .remove();
+        FirebaseDatabase.instance
+            .ref()
+            .child("drivers")
+            .child(user.uid)
+            .child("status")
+            .set("offline");
+        FirebaseDatabase.instance
+            .ref()
+            .child("drivers")
+            .child(user.uid)
+            .child("newTripStatus")
+            .set("offline");
+      } catch (e) {
+        debugPrint("Firebase offline update error: $e");
+      }
+    }
+
+    // Stop listening to newTripStatus
+    try {
+      newTripRequestReference?.onDisconnect();
+      newTripRequestReference?.remove();
+    } catch (e) {
+      debugPrint("newTripRequestReference removal error: $e");
+    }
+    newTripRequestReference = null;
+
+    // Cancel GPS position updates stream
+    try {
+      positionStreamHomePage?.cancel();
+    } catch (e) {
+      debugPrint("positionStreamHomePage cancel error: $e");
+    }
+    positionStreamHomePage = null;
+  }
+
+  initializePushNotificationSystem() {
+    PushNotificationSystem notificationSystem = PushNotificationSystem();
+    notificationSystem.generateDeviceRegistrationToken();
+    notificationSystem.startListeningForNewNotification(context);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDriverStatus();
+    initializePushNotificationSystem();
+    Provider.of<RegistrationProvider>(context, listen: false)
+        .retrieveCurrentDriverInfo();
+    makeDriverLocationIcon();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Scaffold(
+        body: Stack(
+          children: [
+            /// OpenStreetMap view with Debre Markos street & satellite tiles
+            DebreMarkosMapView(
+              mapController: osmMapController,
+              initialCenter: currentPositionOfDriver != null
+                  ? osm.LatLng(currentPositionOfDriver!.latitude,
+                      currentPositionOfDriver!.longitude)
+                  : const osm.LatLng(10.3357, 37.7285),
+              initialZoom: 15.5,
+              myLocation: currentPositionOfDriver != null
+                  ? osm.LatLng(currentPositionOfDriver!.latitude,
+                      currentPositionOfDriver!.longitude)
+                  : null,
+              markers: _getOsmMarkers(),
+              circles: _getOsmCircles(),
+              onMapReady: () {
+                getCurrentLiveLocationOfDriver();
+              },
+              onMyLocationTap: () {
+                if (currentPositionOfDriver != null) {
+                  osmMapController.move(
+                    osm.LatLng(currentPositionOfDriver!.latitude,
+                        currentPositionOfDriver!.longitude),
+                    16.0,
+                  );
+                }
+              },
+            ),
+
+            ///go online offline button
+            Positioned(
+              top: 40,
+              left: 0,
+              right: 0,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ElevatedButton(
+                    onPressed: () {
+                      showModalBottomSheet(
+                          context: context,
+                          isDismissible: false,
+                          builder: (BuildContext context) {
+                            return Container(
+                              decoration: const BoxDecoration(
+                                color: Colors.black87,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.grey,
+                                    blurRadius: 5.0,
+                                    spreadRadius: 0.5,
+                                    offset: Offset(
+                                      0.7,
+                                      0.7,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              height: 221,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 24, vertical: 18),
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 11,
+                                    ),
+                                    Text(
+                                      (!isDriverAvailable)
+                                          ? "GO ONLINE NOW"
+                                          : "GO OFFLINE NOW",
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      height: 21,
+                                    ),
+                                    Text(
+                                      (!isDriverAvailable)
+                                          ? "You are about to go online, you will become available to receive trip requests from users."
+                                          : "You are about to go offline, you will stop receiving new trip requests from users.",
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      height: 25,
+                                    ),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: ElevatedButton(
+                                            onPressed: () {
+                                              Navigator.pop(context);
+                                            },
+                                            child: const Text(
+                                              "BACK",
+                                              style: TextStyle(
+                                                  color: Colors.black),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(
+                                          width: 16,
+                                        ),
+                                        Expanded(
+                                          child: ElevatedButton(
+                                            onPressed: () {
+                                              if (!isDriverAvailable) {
+                                                //go online
+                                                goOnlineNow();
+
+                                                //get driver location updates
+                                                setAndGetLocationUpdates();
+
+                                                Navigator.pop(context);
+
+                                                setState(() {
+                                                  colorToShow = Colors.pink;
+                                                  titleToShow =
+                                                      "GO OFFLINE NOW";
+                                                  isDriverAvailable = true;
+                                                });
+                                                _saveDriverStatus(true);
+                                              } else {
+                                                //go offline
+                                                goOfflineNow();
+
+                                                Navigator.pop(context);
+
+                                                setState(() {
+                                                  colorToShow = Colors.green;
+                                                  titleToShow = "GO ONLINE NOW";
+                                                  isDriverAvailable = false;
+                                                });
+                                                _saveDriverStatus(false);
+                                              }
+                                            },
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: (titleToShow ==
+                                                      "GO ONLINE NOW")
+                                                  ? Colors.green
+                                                  : Colors.pink,
+                                            ),
+                                            child: const Text(
+                                              "CONFIRM",
+                                              style: TextStyle(
+                                                  color: Colors.white),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          });
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colorToShow,
+                    ),
+                    child: Text(
+                      titleToShow,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            /// Driver Live GPS Location Indicator Badge
+            Positioned(
+              bottom: 16,
+              left: 16,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xEE1A1A1A),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black38,
+                      blurRadius: 8,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isDriverAvailable
+                            ? Colors.green.withOpacity(0.2)
+                            : Colors.amber.withOpacity(0.2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isDriverAvailable
+                            ? Icons.local_taxi
+                            : Icons.location_pin,
+                        color: isDriverAvailable
+                            ? Colors.greenAccent
+                            : Colors.amberAccent,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            isDriverAvailable
+                                ? "🚕 ታክሲ በመስመር ላይ (Online)"
+                                : "🛑 ታክሲ ከመስመር ውጭ (Offline)",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            currentPositionOfDriver != null
+                                ? "ደብረ ማርቆስ • ${currentPositionOfDriver!.latitude.toStringAsFixed(4)}, ${currentPositionOfDriver!.longitude.toStringAsFixed(4)}"
+                                : "ደብረ ማርቆስ • Debre Markos, Ethiopia",
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.my_location, color: Colors.blueAccent),
+                      tooltip: "Re-center GPS",
+                      onPressed: () {
+                        getCurrentLiveLocationOfDriver();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

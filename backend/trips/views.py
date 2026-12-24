@@ -550,3 +550,45 @@ def admin_tariff_management(request):
             'message': 'Tariff parameters updated successfully. Applied to all new trips instantly.',
             'tariff': TariffSerializer(tariff).data
         }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsDriverRole])
+def driver_earnings(request):
+    """Returns daily and weekly earnings summary for the authenticated driver (Protected: Driver Only)."""
+    from django.utils import timezone
+    from datetime import timedelta
+
+    try:
+        driver = request.user.driver_profile
+    except Exception:
+        return Response({'error': 'Driver profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    now = timezone.now()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = today_start - timedelta(days=now.weekday())
+
+    completed = Trip.objects.filter(driver=driver, status='completed')
+
+    today_trips = completed.filter(updated_at__gte=today_start)
+    week_trips = completed.filter(updated_at__gte=week_start)
+
+    today_etb = today_trips.aggregate(Sum('fare_amount_etb'))['fare_amount_etb__sum'] or 0.0
+    week_etb = week_trips.aggregate(Sum('fare_amount_etb'))['fare_amount_etb__sum'] or 0.0
+
+    return Response({
+        'driver': driver.full_name,
+        'today': {
+            'trips': today_trips.count(),
+            'earnings_etb': round(today_etb, 2),
+        },
+        'this_week': {
+            'trips': week_trips.count(),
+            'earnings_etb': round(week_etb, 2),
+        },
+        'all_time': {
+            'trips': driver.total_trips_completed,
+            'wallet_balance_etb': round(driver.wallet_balance_etb, 2),
+            'commission_paid_etb': round(driver.total_commission_paid_etb, 2),
+        }
+    }, status=status.HTTP_200_OK)

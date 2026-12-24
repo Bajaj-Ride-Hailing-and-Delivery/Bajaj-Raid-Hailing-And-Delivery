@@ -212,3 +212,50 @@ def admin_update_road_segment(request, segment_id):
         }, status=status.HTTP_200_OK)
     except RoadSegment.DoesNotExist:
         return Response({'error': 'Road segment not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def admin_create_road_segment(request):
+    """Creates a new road segment (Protected: Admin Only). Clears GIS cache on success."""
+    from .models import Junction, RoadClass
+    start_junction_id = request.data.get('start_junction_id')
+    end_junction_id = request.data.get('end_junction_id')
+    distance_meters = request.data.get('distance_meters')
+    surface_type = request.data.get('surface_type', 'asphalt')
+    condition_index = request.data.get('condition_index', 'good')
+    speed_limit_kmh = request.data.get('speed_limit_kmh', 30.0)
+    is_bidirectional = request.data.get('is_bidirectional', True)
+    road_class_name = request.data.get('road_class', 'secondary')
+
+    if not all([start_junction_id, end_junction_id, distance_meters]):
+        return Response(
+            {'error': 'start_junction_id, end_junction_id, and distance_meters are required.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        start_j = Junction.objects.get(junction_id=start_junction_id)
+        end_j = Junction.objects.get(junction_id=end_junction_id)
+    except Junction.DoesNotExist as e:
+        return Response({'error': f'Junction not found: {e}'}, status=status.HTTP_404_NOT_FOUND)
+
+    road_class = RoadClass.objects.filter(name=road_class_name).first()
+
+    seg = RoadSegment.objects.create(
+        start_junction=start_j,
+        end_junction=end_j,
+        distance_meters=float(distance_meters),
+        surface_type=surface_type,
+        condition_index=condition_index,
+        speed_limit_kmh=float(speed_limit_kmh),
+        is_bidirectional=bool(is_bidirectional),
+        road_class=road_class,
+    )
+
+    cache.clear()
+
+    return Response({
+        'message': 'Road segment created successfully.',
+        'segment': RoadSegmentSerializer(seg).data
+    }, status=status.HTTP_201_CREATED)

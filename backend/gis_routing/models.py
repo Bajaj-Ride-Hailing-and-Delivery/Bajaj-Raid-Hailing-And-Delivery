@@ -39,6 +39,13 @@ class Landmark(models.Model):
     latitude = models.FloatField()
     longitude = models.FloatField()
     description = models.TextField(blank=True, null=True)
+    nearest_junction = models.ForeignKey(
+        'Junction',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='snapped_landmarks',
+        help_text='Nearest road junction for routing snap (FR-CORE-05)'
+    )
 
     class Meta:
         indexes = [
