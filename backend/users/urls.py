@@ -19,6 +19,7 @@ urlpatterns = [
     path('driver/<uuid:driver_id>/documents/', views.list_driver_documents, name='list_driver_documents'),
 
     # Admin
+    path('admin/create-initial/', views.create_initial_admin, name='create_initial_admin'),
     path('admin/pending-drivers/', views.admin_pending_drivers, name='admin_pending_drivers'),
     path('admin/approve-driver/<uuid:driver_id>/', views.admin_approve_driver, name='admin_approve_driver'),
     path('admin/suspend-driver/<uuid:driver_id>/', views.admin_suspend_driver, name='admin_suspend_driver'),
