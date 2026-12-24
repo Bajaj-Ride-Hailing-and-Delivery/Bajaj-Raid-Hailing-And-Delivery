@@ -254,28 +254,17 @@ class _HomePageState extends State<HomePage> {
         currentPositionOfDriver!.latitude,
         currentPositionOfDriver!.longitude,
       );
-    } catch (_) {}
-
-    // Resilient direct update to onlineDrivers and driver status
-    try {
-      FirebaseDatabase.instance
-          .ref()
-          .child("onlineDrivers")
-          .child(user.uid)
-          .set({
-        "g": "scfffb",
-        "l": [
-          currentPositionOfDriver!.latitude,
-          currentPositionOfDriver!.longitude,
-        ]
-      });
+      
+      // Set driver status to online
       FirebaseDatabase.instance
           .ref()
           .child("drivers")
           .child(user.uid)
           .child("status")
           .set("online");
-    } catch (_) {}
+    } catch (e) {
+      print('Error setting driver location: $e');
+    }
 
     newTripRequestReference = FirebaseDatabase.instance
         .ref()
@@ -325,16 +314,9 @@ class _HomePageState extends State<HomePage> {
             currentPositionOfDriver!.latitude,
             currentPositionOfDriver!.longitude,
           );
-          FirebaseDatabase.instance
-              .ref()
-              .child("onlineDrivers")
-              .child(uid)
-              .child("l")
-              .set([
-            currentPositionOfDriver!.latitude,
-            currentPositionOfDriver!.longitude,
-          ]);
-        } catch (_) {}
+        } catch (e) {
+          print('Error updating driver location: $e');
+        }
       }
 
       LatLng positionLatLng = LatLng(position.latitude, position.longitude);
