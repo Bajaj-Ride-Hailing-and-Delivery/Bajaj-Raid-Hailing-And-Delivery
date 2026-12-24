@@ -247,13 +247,17 @@ class _HomePageState extends State<HomePage> {
     driverCurrentPosition = currentPositionOfDriver;
 
     //all drivers who are Available for new trip requests
+    // Store driver location directly without GeoFire to avoid crashes
     try {
-      Geofire.initialize("onlineDrivers");
-      Geofire.setLocation(
-        user.uid,
-        currentPositionOfDriver!.latitude,
-        currentPositionOfDriver!.longitude,
-      );
+      FirebaseDatabase.instance
+          .ref()
+          .child("onlineDrivers")
+          .child(user.uid)
+          .set({
+        "latitude": currentPositionOfDriver!.latitude,
+        "longitude": currentPositionOfDriver!.longitude,
+        "timestamp": DateTime.now().millisecondsSinceEpoch,
+      });
       
       // Set driver status to online
       FirebaseDatabase.instance
@@ -309,11 +313,15 @@ class _HomePageState extends State<HomePage> {
       if (isDriverAvailable == true && FirebaseAuth.instance.currentUser != null) {
         String uid = FirebaseAuth.instance.currentUser!.uid;
         try {
-          Geofire.setLocation(
-            uid,
-            currentPositionOfDriver!.latitude,
-            currentPositionOfDriver!.longitude,
-          );
+          FirebaseDatabase.instance
+              .ref()
+              .child("onlineDrivers")
+              .child(uid)
+              .update({
+            "latitude": currentPositionOfDriver!.latitude,
+            "longitude": currentPositionOfDriver!.longitude,
+            "timestamp": DateTime.now().millisecondsSinceEpoch,
+          });
         } catch (e) {
           print('Error updating driver location: $e');
         }
@@ -339,11 +347,6 @@ class _HomePageState extends State<HomePage> {
   goOfflineNow() {
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
-      try {
-        Geofire.removeLocation(user.uid);
-      } catch (e) {
-        debugPrint("Geofire removeLocation error: $e");
-      }
       try {
         FirebaseDatabase.instance
             .ref()

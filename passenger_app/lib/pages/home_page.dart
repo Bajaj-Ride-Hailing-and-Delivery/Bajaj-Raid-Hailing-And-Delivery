@@ -668,78 +668,42 @@ class _HomePageState extends State<HomePage> {
   }
 
   initializeGeoFireListener() {
+    // Simple Firebase listener instead of buggy GeoFire
     try {
-      Geofire.initialize("onlineDrivers");
-
-      // Guard against no drivers collection - default to Debre Markos center if user GPS is still resolving
-      Geofire.queryAtLocation(currentPositionOfUser?.latitude ?? 10.3357,
-              currentPositionOfUser?.longitude ?? 37.7285, 50)
-          ?.listen(
-        (driverEvent) {
-          try {
-            if (driverEvent != null) {
-              var onlineDriverChild = driverEvent["callBack"];
-
-              switch (onlineDriverChild) {
-                case Geofire.onKeyEntered:
-                  if (driverEvent["key"] != null &&
-                      driverEvent["latitude"] != null &&
-                      driverEvent["longitude"] != null) {
-                    OnlineNearbyDrivers onlineNearbyDrivers =
-                        OnlineNearbyDrivers();
-                    onlineNearbyDrivers.uidDriver = driverEvent["key"];
-                    onlineNearbyDrivers.latDriver = driverEvent["latitude"];
-                    onlineNearbyDrivers.lngDriver = driverEvent["longitude"];
-                    ManageDriversMethods.nearbyOnlineDriversList
-                        .add(onlineNearbyDrivers);
-
-                    if (nearbyOnlineDriversKeysLoaded == true) {
-                      updateAvailableNearbyOnlineDriversOnMap();
-                    }
-                  }
-                  break;
-
-                case Geofire.onKeyExited:
-                  if (driverEvent["key"] != null) {
-                    ManageDriversMethods.removeDriverFromList(driverEvent["key"]);
-                    updateAvailableNearbyOnlineDriversOnMap();
-                  }
-                  break;
-
-                case Geofire.onKeyMoved:
-                  if (driverEvent["key"] != null &&
-                      driverEvent["latitude"] != null &&
-                      driverEvent["longitude"] != null) {
-                    OnlineNearbyDrivers onlineNearbyDrivers =
-                        OnlineNearbyDrivers();
-                    onlineNearbyDrivers.uidDriver = driverEvent["key"];
-                    onlineNearbyDrivers.latDriver = driverEvent["latitude"];
-                    onlineNearbyDrivers.lngDriver = driverEvent["longitude"];
-                    ManageDriversMethods.updateOnlineNearbyDriversLocation(
-                        onlineNearbyDrivers);
-                    updateAvailableNearbyOnlineDriversOnMap();
-                  }
-                  break;
-
-                case Geofire.onGeoQueryReady:
-                  nearbyOnlineDriversKeysLoaded = true;
-                  updateAvailableNearbyOnlineDriversOnMap();
-                  break;
+      FirebaseDatabase.instance
+          .ref()
+          .child("onlineDrivers")
+          .onValue
+          .listen((event) {
+        try {
+          if (event.snapshot.value != null) {
+            Map driversData = event.snapshot.value as Map;
+            ManageDriversMethods.nearbyOnlineDriversList.clear();
+            
+            driversData.forEach((key, value) {
+              if (value is Map && 
+                  value['latitude'] != null && 
+                  value['longitude'] != null) {
+                OnlineNearbyDrivers driver = OnlineNearbyDrivers();
+                driver.uidDriver = key;
+                driver.latDriver = value['latitude'];
+                driver.lngDriver = value['longitude'];
+                ManageDriversMethods.nearbyOnlineDriversList.add(driver);
               }
-            }
-          } catch (e) {
-            print('GeoFire event error (malformed driver data): $e');
-            // Skip malformed driver entries - don't crash
+            });
+            
+            updateAvailableNearbyOnlineDriversOnMap();
+            nearbyOnlineDriversKeysLoaded = true;
           }
-        },
-        onError: (error) {
-          print('GeoFire stream error: $error');
-          nearbyOnlineDriversKeysLoaded = true;
-        },
-      );
+        } catch (e) {
+          print('Error processing driver data: $e');
+        }
+      }, onError: (error) {
+        print('Firebase onlineDrivers error: $error');
+        nearbyOnlineDriversKeysLoaded = true;
+      });
     } catch (e) {
-      print('GeoFire initialization error (no drivers online yet): $e');
-      // Silently continue - app works fine without nearby drivers initially
+      print('Error initializing driver listener: $e');
       nearbyOnlineDriversKeysLoaded = true;
     }
   }
