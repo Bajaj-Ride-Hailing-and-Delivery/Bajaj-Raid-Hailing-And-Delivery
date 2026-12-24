@@ -1,6 +1,6 @@
 import 'dart:developer';
 
-import 'package:assets_audio_player/assets_audio_player.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -93,11 +93,7 @@ class PushNotificationSystem {
           // Log the received data for debugging
           log("Trip Data: $data");
 
-          audioPlayer.open(
-            Audio("assets/audio/alert-sound.mp3"),
-          );
-
-          audioPlayer.play();
+          audioPlayer.play(AssetSource("audio/alert-sound.mp3"));
 
           TripDetails tripDetailsInfo = TripDetails();
 

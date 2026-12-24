@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:assets_audio_player/assets_audio_player.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -19,7 +19,7 @@ StreamSubscription<Position>? positionStreamNewTripPage;
 
 int driverTripRequestTimeout = 40;
 
-final audioPlayer = AssetsAudioPlayer();
+final audioPlayer = AudioPlayer();
 
 Position? driverCurrentPosition;
 
