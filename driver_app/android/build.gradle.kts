@@ -3,6 +3,20 @@ allprojects {
         google()
         mavenCentral()
     }
+
+    // Force all subprojects (including Flutter plugins) to use Java 17
+    // so Java and Kotlin JVM targets stay consistent.
+    afterEvaluate {
+        tasks.withType<JavaCompile>().configureEach {
+            sourceCompatibility = JavaVersion.VERSION_17.toString()
+            targetCompatibility = JavaVersion.VERSION_17.toString()
+        }
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+            kotlinOptions {
+                jvmTarget = "17"
+            }
+        }
+    }
 }
 
 val newBuildDir: Directory =
