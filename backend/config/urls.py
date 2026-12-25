@@ -25,4 +25,5 @@ urlpatterns = [
     path('api/auth/', include('users.urls')),
     path('api/gis/', include('gis_routing.urls')),
     path('api/trips/', include('trips.urls')),
+    path('api/notifications/', include('notifications.urls')),  # STEP 3: FCM notifications
 ]

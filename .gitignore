@@ -1,0 +1,37 @@
+# Local environments and credentials
+.env
+.env.local
+.env.*.local
+venv/
+**/venv/
+backend/config/firebase-service-account.json
+backend/config/firebase-service-account*.json
+backend/config/*-firebase-adminsdk*.json
+*-firebase-adminsdk*.json
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+
+# Flutter/Dart generated files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+**/build/
+**/android/.gradle/
+**/ios/Pods/
+**/ios/.symlinks/
+
+# Node.js / Next.js generated files
+**/node_modules/
+**/.next/
+**/out/
+
+# Local databases and caches
+*.sqlite3
+*.db
+tile_cache/

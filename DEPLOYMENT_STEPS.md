@@ -1,5 +1,17 @@
 # 🚀 Smart Bajaj - Complete Deployment Guide
 
+> **Deployment status:** This guide describes intended setup, not proof that the services have been deployed or tested. `backend/render.yaml` defines the backend, a temporary free PostgreSQL database, and three scheduled jobs. Free PostgreSQL expires, and Render Cron services use paid compute plans; choose a persistent database and review pricing before production use.
+
+## Required production setup (updated)
+
+1. Confirm the GitHub branch you deploy contains the Bajaj project, then create a Render Blueprint from `backend/render.yaml`. Set `CORS_ALLOWED_ORIGINS` when prompted to the exact HTTPS origin(s) of the deployed admin dashboard.
+2. Upload the Firebase Admin service-account JSON as a Render **Secret File** named `firebase-service-account.json` for both `bajaj-backend` and `bajaj-maintenance-reminders`. The configured path is `/etc/secrets/firebase-service-account.json`. Never commit this file.
+3. Configure `DJANGO_ALLOWED_HOSTS` to include the actual API hostname and any custom API domains. Keep `DJANGO_DEBUG=False`.
+4. After the backend is deployed, create the initial admin from the Render Shell. In the backend service's environment settings, temporarily set `DJANGO_ADMIN_USERNAME`, `DJANGO_ADMIN_EMAIL`, and a strong `DJANGO_ADMIN_PASSWORD`; run `python manage.py create_admin`, then remove the password environment variable. The command no longer prints or uses a default password.
+5. Apply/check migrations and test Firebase sign-in exchange, admin login, driver approval, and one example of each scheduled job in staging before inviting real users.
+
+The Blueprint's free database is only for a temporary test deployment; replace its plan with a persistent paid database before storing real user or trip data.
+
 ## ✅ What's Ready
 
 ### Backend (Django REST API)
@@ -23,6 +35,13 @@
 
 ### 1️⃣ Deploy Backend to Render.com (30 minutes)
 
+The recommended path is to create a **Blueprint** from
+`backend/render.yaml` in the dedicated Bajaj repository.
+It creates the web service, a temporary free Postgres database, and three cron
+jobs. Review the plan costs and database expiration before confirming. The
+manual setup below is an alternative; if used, create equivalent Cron jobs and
+provide the same secure environment variables.
+
 #### A. Create Database (Choose one):
 
 **Option A: Neon.tech (Recommended)**
@@ -39,21 +58,11 @@
 2. Name: `bajaj-db`, Region: Oregon, Plan: Free
 3. Copy Internal Database URL
 
-#### B. Push Code to GitHub
+#### B. Confirm the correct code is on GitHub
 
-```bash
-cd /home/temesgen/Documents/Meter_taxi_debremarkos/BajajRideHalingAndDelivery
-
-# Initialize git if not already
-git init
-git add .
-git commit -m "Initial commit: Smart Bajaj complete system"
-
-# Create GitHub repository and push
-git remote add origin https://github.com/YOUR_USERNAME/smart-bajaj.git
-git branch -M main
-git push -u origin main
-```
+The dedicated Bajaj Git repository is inside the Bajaj project folder. Push the
+project from that repository; do not push from its parent folder, which contains
+the older project and unrelated files.
 
 #### C. Deploy on Render.com
 
@@ -74,11 +83,15 @@ git push -u origin main
    ```
    DJANGO_SECRET_KEY=<click "Generate">
    DJANGO_DEBUG=False
-   DJANGO_ALLOWED_HOSTS=bajaj-backend.onrender.com,*.onrender.com
+   DJANGO_ALLOWED_HOSTS=bajaj-backend.onrender.com
+   CORS_ALLOWED_ORIGINS=https://your-admin-dashboard-domain
    DATABASE_URL=<paste_your_database_url>
    PYTHON_VERSION=3.12.0
-   WEB_CONCURRENCY=4
+   WEB_CONCURRENCY=2
    ```
+   Upload `firebase-service-account.json` as a Secret File for the web service and
+   maintenance-reminder Cron job; set its path with
+   `FIREBASE_SERVICE_ACCOUNT_KEY=/etc/secrets/firebase-service-account.json`.
 
 6. Click **"Create Web Service"**
 7. Wait for deployment (~5-10 minutes)
@@ -118,7 +131,10 @@ static const String baseUrl = 'https://bajaj-backend.onrender.com/api';
 
 ---
 
-### 3️⃣ Test Flutter Apps Locally (15 minutes)
+### 3️⃣ Test Flutter Apps (avoid local builds on low-RAM PCs)
+
+Use a cloud build service or a physical Android phone instead of building or
+running emulators on a low-RAM computer.
 
 #### Passenger App
 ```bash
@@ -226,13 +242,9 @@ vercel --prod
 - **Solution:** Use UptimeRobot to ping every 5 minutes
 
 ### CORS Configuration
-Current settings allow all origins. For production:
-```python
-CORS_ALLOWED_ORIGINS = [
-    'https://bajaj-backend.onrender.com',
-    'https://your-admin-dashboard.vercel.app',
-]
-```
+Debug mode allows local origins for development. Production does not allow all
+origins; set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origin(s) of the deployed
+admin dashboard in Render.
 
 ### API Rate Limiting
 - Anonymous: 100 requests/minute

@@ -214,3 +214,151 @@ class TripSecurityTests(APITestCase):
         url = f'/api/trips/{trip.id}/status/'
         resp = self.client.post(url, {'status': 'arrived'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class TripFeatureApiTests(APITestCase):
+    def setUp(self):
+        self.passenger = User.objects.create_user(
+            username='+251911600600',
+            phone_number='+251911600600',
+            password='password123',
+            role='passenger',
+            full_name='Trip Passenger',
+        )
+        self.driver_user = User.objects.create_user(
+            username='+251922600600',
+            phone_number='+251922600600',
+            password='password123',
+            role='driver',
+            full_name='Trip Driver',
+        )
+        self.driver = DriverProfile.objects.create(
+            user=self.driver_user,
+            full_name='Trip Driver',
+            phone_number='+251922600600',
+            license_number='DL-600',
+            kebele_id_number='K-600',
+            vehicle_plate='3-600',
+            status='approved',
+        )
+        Tariff.objects.create(
+            name='Feature Tariff',
+            base_fare_etb=20,
+            per_km_rate_etb=10,
+            per_minute_rate_etb=2,
+            min_fare_etb=30,
+            is_active=True,
+        )
+
+    def test_filtered_history_and_chat(self):
+        trip = Trip.objects.create(
+            passenger=self.passenger,
+            driver=self.driver,
+            trip_type='ride',
+            status='started',
+            pickup_landmark_name='Piassa',
+            dropoff_landmark_name='DMU',
+            pickup_latitude=10.3357,
+            pickup_longitude=37.7285,
+            dropoff_latitude=10.349,
+            dropoff_longitude=37.741,
+        )
+
+        self.client.force_authenticate(self.passenger)
+        response = self.client.get('/api/trips/history/filtered/?trip_type=ride&status=started')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+
+        response = self.client.post(f'/api/trips/{trip.id}/chat/', {
+            'message': "I'm outside.",
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        response = self.client.get(f'/api/trips/{trip.id}/chat/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+
+    def test_scheduled_trip_creation_and_dispatch(self):
+        from django.core.management import call_command
+        from django.utils import timezone
+        from datetime import timedelta
+
+        self.client.force_authenticate(self.passenger)
+        response = self.client.post('/api/trips/request/', {
+            'trip_type': 'ride',
+            'pickup_landmark_name': 'Piassa',
+            'dropoff_landmark_name': 'DMU',
+            'pickup_latitude': 10.3357,
+            'pickup_longitude': 37.7285,
+            'dropoff_latitude': 10.349,
+            'dropoff_longitude': 37.741,
+            'scheduled_for': (timezone.now() + timedelta(minutes=10)).isoformat(),
+            'insurance_opted': True,
+            'payment_method': 'telebirr',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        trip = Trip.objects.get(id=response.data['trip']['id'])
+        self.assertTrue(trip.is_scheduled)
+        self.assertTrue(trip.insurance_opted)
+
+        overdue_trip = Trip.objects.create(
+            passenger=self.passenger,
+            trip_type='ride',
+            status='requested',
+            pickup_landmark_name='Piassa',
+            dropoff_landmark_name='Missed Dispatch',
+            pickup_latitude=10.3357,
+            pickup_longitude=37.7285,
+            dropoff_latitude=10.349,
+            dropoff_longitude=37.741,
+            scheduled_for=timezone.now() - timedelta(minutes=5),
+            is_scheduled=True,
+        )
+        later_trip = Trip.objects.create(
+            passenger=self.passenger,
+            trip_type='ride',
+            status='requested',
+            pickup_landmark_name='Piassa',
+            dropoff_landmark_name='Later Ride',
+            pickup_latitude=10.3357,
+            pickup_longitude=37.7285,
+            dropoff_latitude=10.349,
+            dropoff_longitude=37.741,
+            scheduled_for=timezone.now() + timedelta(minutes=20),
+            is_scheduled=True,
+        )
+
+        call_command('dispatch_scheduled_trips')
+        trip.refresh_from_db()
+        overdue_trip.refresh_from_db()
+        later_trip.refresh_from_db()
+        self.assertFalse(trip.is_scheduled)
+        self.assertFalse(overdue_trip.is_scheduled)
+        self.assertTrue(later_trip.is_scheduled)
+
+    def test_cancellation_warns_then_blocks_after_five(self):
+        self.client.force_authenticate(self.passenger)
+        response = None
+        for index in range(5):
+            trip = Trip.objects.create(
+                passenger=self.passenger,
+                trip_type='ride',
+                status='requested',
+                pickup_landmark_name='Piassa',
+                dropoff_landmark_name=f'Destination {index}',
+                pickup_latitude=10.3357,
+                pickup_longitude=37.7285,
+                dropoff_latitude=10.349,
+                dropoff_longitude=37.741,
+            )
+            response = self.client.post(
+                f'/api/trips/{trip.id}/cancel/',
+                {'reason': 'Passenger changed plans'},
+                format='json',
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(trip.__class__.objects.get(id=trip.id).cancelled_by, 'passenger')
+        self.passenger.refresh_from_db()
+        self.assertEqual(self.passenger.cancellation_count_24h, 5)
+        self.assertTrue(self.passenger.is_temporarily_blocked)
+        self.assertIsNotNone(response.data['warning'])

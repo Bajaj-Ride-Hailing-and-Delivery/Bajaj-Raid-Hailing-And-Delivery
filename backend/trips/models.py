@@ -11,6 +11,7 @@ class Tariff(models.Model):
     base_fare_etb = models.FloatField(default=20.0)
     delivery_base_fare_etb = models.FloatField(default=25.0)
     per_km_rate_etb = models.FloatField(default=10.0)
+    per_minute_rate_etb = models.FloatField(default=2.0)  # NEW: Time-based fare component (SRS FR-CORE-02)
     min_fare_etb = models.FloatField(default=30.0)
     # Per-condition road adjustment rates (SRS FR-CORE-10)
     good_road_adjustment_etb = models.FloatField(default=0.0)
@@ -21,23 +22,115 @@ class Tariff(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    def calculate_fare(self, distance_km, is_delivery=False, road_condition='good', is_peak_hour=False):
-        """Calculates fare with per-condition road adjustment and peak-hour surge pricing (1.2x)."""
+    def calculate_fare(self, distance_km, is_delivery=False, road_condition='good', is_peak_hour=False, duration_minutes=0):
+        """
+        Calculates fare with distance, time, road condition, and peak-hour surge pricing.
+        
+        Formula: fare = base + (distance × per_km_rate) + (duration × per_minute_rate) + road_surcharge
+        Then apply surge multiplier if peak hour.
+        
+        Args:
+            distance_km: Trip distance in kilometers
+            is_delivery: True for parcel delivery (higher base fare)
+            road_condition: 'good', 'damaged', 'rough', or 'poor'
+            is_peak_hour: True to apply 1.2x surge multiplier
+            duration_minutes: Estimated trip duration in minutes (NEW - SRS FR-CORE-02)
+        
+        Returns:
+            tuple: (final_fare_etb, surge_multiplier)
+        """
         base = self.delivery_base_fare_etb if is_delivery else self.base_fare_etb
         dist_cost = distance_km * self.per_km_rate_etb
+        time_cost = duration_minutes * self.per_minute_rate_etb  # NEW: Time-based component
+        
         if road_condition == 'poor':
             surcharge = self.poor_road_adjustment_etb
         elif road_condition in ('rough', 'damaged'):
             surcharge = self.rough_road_adjustment_etb
         else:
             surcharge = self.good_road_adjustment_etb
-        subtotal = base + dist_cost + surcharge
+        
+        subtotal = base + dist_cost + time_cost + surcharge
         surge_multiplier = 1.2 if is_peak_hour else 1.0
         total = subtotal * surge_multiplier
         return round(max(self.min_fare_etb, total), 2), surge_multiplier
 
     def __str__(self):
         return f"Tariff {self.name} - Base: {self.base_fare_etb} ETB"
+
+    def validate_bid(self, bid_amount_etb, calculated_fare_etb):
+        """
+        Validates a passenger's bid amount against fare rules.
+        
+        STEP 5: Bid Validation Rules (SRS FR-BID-01):
+        1. Bid must be >= min_fare_etb (30 ETB default)
+        2. Bid must be <= calculated_fare × 1.5 (max 50% premium)
+        3. Bid must be in 5 ETB increments
+        
+        Args:
+            bid_amount_etb: Passenger's offered bid amount
+            calculated_fare_etb: System-calculated fair fare
+        
+        Returns:
+            dict: {
+                'valid': bool,
+                'errors': list of error messages,
+                'warnings': list of warning messages,
+                'suggested_fare': float
+            }
+        """
+        errors = []
+        warnings = []
+        
+        # Rule 1: Minimum fare check
+        if bid_amount_etb < self.min_fare_etb:
+            errors.append(f"Bid too low. Minimum fare is {self.min_fare_etb} ETB.")
+        
+        # Rule 2: Maximum premium check (50% above calculated fare)
+        max_allowed_bid = calculated_fare_etb * 1.5
+        if bid_amount_etb > max_allowed_bid:
+            errors.append(f"Bid too high. Maximum allowed is {max_allowed_bid:.2f} ETB (150% of calculated fare).")
+        
+        # Rule 3: Increment check (must be multiple of 5 ETB)
+        if bid_amount_etb % 5 != 0:
+            errors.append(f"Bid must be in 5 ETB increments (e.g., 50, 55, 60). Your bid: {bid_amount_etb} ETB.")
+            # Suggest nearest valid amount
+            suggested = round(bid_amount_etb / 5) * 5
+            warnings.append(f"Suggested: {suggested} ETB")
+        
+        # Warning: Bid significantly below calculated fare (more than 10% below)
+        if bid_amount_etb < calculated_fare_etb * 0.9:
+            warnings.append(f"Your bid ({bid_amount_etb} ETB) is {calculated_fare_etb - bid_amount_etb:.2f} ETB below the calculated fare. Drivers may not accept.")
+        
+        # Warning: Bid above calculated fare (overpaying)
+        if bid_amount_etb > calculated_fare_etb:
+            premium_pct = ((bid_amount_etb / calculated_fare_etb) - 1) * 100
+            warnings.append(f"You are offering {premium_pct:.0f}% more than the calculated fare. This may attract drivers faster.")
+        
+        return {
+            'valid': len(errors) == 0,
+            'errors': errors,
+            'warnings': warnings,
+            'suggested_fare': calculated_fare_etb,
+            'min_allowed': self.min_fare_etb,
+            'max_allowed': max_allowed_bid
+        }
+
+    def get_valid_bid_range(self, calculated_fare_etb):
+        """
+        Returns the valid bid range for a given calculated fare.
+        
+        Args:
+            calculated_fare_etb: System-calculated fare
+        
+        Returns:
+            dict: {'min': float, 'max': float, 'suggested': float}
+        """
+        return {
+            'min': self.min_fare_etb,
+            'max': round(calculated_fare_etb * 1.5 / 5) * 5,  # Round to nearest 5 ETB
+            'suggested': round(calculated_fare_etb / 5) * 5  # Round to nearest 5 ETB
+        }
 
 
 class Trip(models.Model):
@@ -53,6 +146,13 @@ class Trip(models.Model):
         ('started', 'Trip Started'),
         ('completed', 'Trip Completed'),
         ('cancelled', 'Cancelled'),
+    )
+
+    PAYMENT_METHODS = (
+        ('cash', 'Cash (ETB)'),
+        ('telebirr', 'Telebirr'),
+        ('cbe_birr', 'CBE Birr'),
+        ('wallet', 'Driver Wallet'),
     )
 
     # Allowed sequential state transitions
@@ -86,7 +186,7 @@ class Trip(models.Model):
     fare_estimate_etb = models.FloatField(default=0.0)   # locked at booking (SRS BR-05)
     fare_amount_etb = models.FloatField(default=0.0)     # finalised at completion
     surge_multiplier = models.FloatField(default=1.0)
-    payment_method = models.CharField(max_length=20, default='cash')
+    payment_method = models.CharField(max_length=20, choices=PAYMENT_METHODS, default='cash')  # STEP 4: Payment method selection
     cancelled_by = models.CharField(max_length=10, blank=True, null=True)  # 'passenger'|'driver'|'system'
 
     # Delivery-specific recipient security handshake (4-digit OTP) & brute force counter
@@ -95,6 +195,17 @@ class Trip(models.Model):
     delivery_code = models.CharField(max_length=4, blank=True, null=True)
     is_delivery_verified = models.BooleanField(default=False)
     otp_failed_attempts = models.IntegerField(default=0)
+
+    # Actual completion values and fare adjustment
+    actual_distance_km = models.FloatField(null=True, blank=True)
+    actual_duration_minutes = models.FloatField(null=True, blank=True)
+    fare_adjustment_etb = models.FloatField(default=0.0)
+
+    # Scheduling and optional passenger protection
+    scheduled_for = models.DateTimeField(null=True, blank=True)
+    is_scheduled = models.BooleanField(default=False)
+    insurance_opted = models.BooleanField(default=False)
+    insurance_fee_etb = models.FloatField(default=5.0)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -161,3 +272,19 @@ class CancellationLog(models.Model):
 
     def __str__(self):
         return f"Cancellation for {self.trip.id} by {self.cancelled_by_role}"
+
+
+class ChatMessage(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='chat_messages')
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_chat_messages')
+    message = models.TextField()
+    is_quick_reply = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"{self.sender.username}: {self.message[:40]}"

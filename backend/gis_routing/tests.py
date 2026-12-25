@@ -62,3 +62,22 @@ class GISRoutingTests(APITestCase):
         }
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_astar_dijkstra_comparison_endpoint(self):
+        response = self.client.get(
+            '/api/gis/algorithm-comparison/'
+            '?pickup_lat=10.3357&pickup_lng=37.7285'
+            '&dropoff_lat=10.3420&dropoff_lng=37.7310'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('dijkstra', response.data)
+        self.assertIn('astar', response.data)
+        self.assertIn('faster_algorithm', response.data['comparison'])
+        self.assertEqual(
+            response.data['astar']['distance_km'],
+            response.data['dijkstra']['distance_km'],
+        )
+        self.assertEqual(
+            response.data['astar']['duration_minutes'],
+            response.data['dijkstra']['duration_minutes'],
+        )

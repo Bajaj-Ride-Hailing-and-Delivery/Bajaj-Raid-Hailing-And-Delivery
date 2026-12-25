@@ -35,6 +35,9 @@ class DriverProfileSerializer(serializers.ModelSerializer):
             'id', 'user', 'full_name', 'phone_number', 'license_number',
             'kebele_id_number', 'vehicle_plate', 'bajaj_model', 'kebele',
             'is_online', 'current_latitude', 'current_longitude',
+            'last_seen_at',
+            'last_oil_change_date', 'vehicle_inspection_expiry',
+            'insurance_renewal_date',
             'average_rating', 'total_trips_completed', 'total_cancellations',
             'status', 'rejection_reason', 'is_flagged_for_review', 'flag_reason',
             'documents', 'created_at'

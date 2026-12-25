@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ref, set, get } from "firebase/database";
 import { rtdb } from "@/lib/firebase";
+import { djangoApi } from "@/lib/djangoApi";
 
 export type UserRole = "admin" | "passenger" | "driver";
 
@@ -183,16 +184,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (role === "admin") {
-      if (
-        (identifier === "admin@debremarkos.gov.et" && pass === "Admin@2026") ||
-        (identifier === "admin" && pass === "admin") ||
-        (identifier === "admin@debremarkos.gov.et" && pass === "dm_taxi_admin2026")
-      ) {
-        saveUserSession(DEMO_ADMIN);
+      try {
+        const result = await djangoApi.login(identifier, pass);
+        if (!result.ok) {
+          return {
+            success: false,
+            error: result.data?.error || "Invalid administrator credentials",
+          };
+        }
+        if (result.data?.user?.role !== "admin" && !result.data?.user?.is_staff) {
+          localStorage.removeItem("django_access_token");
+          localStorage.removeItem("django_refresh_token");
+          return {
+            success: false,
+            error: "This account does not have administrator access.",
+          };
+        }
+        const adminUser: AuthUser = {
+          uid: String(result.data.user.id),
+          email: result.data.user.email || identifier,
+          role: "admin",
+          name: result.data.user.full_name || result.data.user.username,
+          phone: result.data.user.phone_number || "",
+        };
+        saveUserSession(adminUser);
         router.push("/dashboard");
         return { success: true };
+      } catch {
+        return {
+          success: false,
+          error: "Could not connect to the administration service.",
+        };
       }
-      return { success: false, error: "Invalid Admin Credentials" };
     }
 
     if (role === "passenger") {
@@ -350,6 +373,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem("dm_active_role");
     localStorage.removeItem("dm_admin_logged");
     localStorage.removeItem("admin_token");
+    localStorage.removeItem("django_access_token");
+    localStorage.removeItem("django_refresh_token");
     router.push("/");
   };
 

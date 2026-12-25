@@ -6,7 +6,36 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://bajaj-raid-hailing-and-delivery.onrender.com/api';
 
 async function getHeaders() {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('django_access_token') : null;
+  let token = typeof window !== 'undefined' ? localStorage.getItem('django_access_token') : null;
+  const refresh = typeof window !== 'undefined' ? localStorage.getItem('django_refresh_token') : null;
+  if (token && refresh) {
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (typeof payload.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000) + 60) {
+        const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh })
+        });
+        if (response.ok) {
+          const tokens = await response.json();
+          token = tokens.access;
+          localStorage.setItem('django_access_token', tokens.access);
+          if (tokens.refresh) localStorage.setItem('django_refresh_token', tokens.refresh);
+        } else {
+          localStorage.removeItem('django_access_token');
+          localStorage.removeItem('django_refresh_token');
+          token = null;
+        }
+      }
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        token = null;
+      } else {
+        throw error;
+      }
+    }
+  }
   return {
     'Content-Type': 'application/json',
     ...(token ? { 'Authorization': `Bearer ${token}` } : {})
@@ -40,7 +69,8 @@ export const djangoApi = {
   async getPendingDrivers() {
     const headers = await getHeaders();
     const res = await fetch(`${API_BASE_URL}/auth/admin/pending-drivers/`, { headers });
-    return res.json();
+    const data = await res.json();
+    return data.pending_drivers ?? [];
   },
 
   // Approve or Reject Driver
@@ -102,6 +132,24 @@ export const djangoApi = {
   async getDemandHeatmap() {
     const headers = await getHeaders();
     const res = await fetch(`${API_BASE_URL}/trips/admin/demand-heatmap/`, { headers });
+    return res.json();
+  },
+
+  async getCoordinateHeatmap(days = 7) {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE_URL}/trips/admin/demand-heatmap/?days=${days}`, { headers });
+    return res.json();
+  },
+
+  async compareRoutingAlgorithms(pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number) {
+    const headers = await getHeaders();
+    const params = new URLSearchParams({
+      pickup_lat: String(pickupLat),
+      pickup_lng: String(pickupLng),
+      dropoff_lat: String(dropoffLat),
+      dropoff_lng: String(dropoffLng),
+    });
+    const res = await fetch(`${API_BASE_URL}/gis/algorithm-comparison/?${params.toString()}`, { headers });
     return res.json();
   },
 

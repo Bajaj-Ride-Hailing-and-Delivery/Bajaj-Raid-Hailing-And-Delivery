@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_gen/gen_l10n/app_localizations.dart';
 import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -61,6 +63,16 @@ class MyApp extends StatelessWidget {
         navigatorKey: navigatorKey,
         title: 'Debre Markos Driver',
         debugShowCheckedModeBanner: false,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [
+          Locale('en'),
+          Locale('am'),
+        ],
         theme: ThemeData(
           useMaterial3: true,
           scaffoldBackgroundColor: const Color(0xFF0A0A0A),
@@ -123,14 +135,50 @@ class AuthCheck extends StatelessWidget {
 
         // If user is logged in, first check if the driver is blocked
         return FutureBuilder<bool>(
-          future: authProvider
-              .checkIfDriverIsBlocked(), // Check if the driver is blocked
+          future: authProvider.ensureBackendSession().then((authenticated) {
+            if (!authenticated) {
+              throw StateError(
+                authProvider.backendSessionError ?? 'Backend login failed.',
+              );
+            }
+            return authProvider.checkIfDriverIsBlocked();
+          }),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Scaffold(
                 body: Center(
                   child: CircularProgressIndicator(
                     color: Colors.black,
+                  ),
+                ),
+              );
+            }
+
+            if (snapshot.hasError) {
+              return Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(snapshot.error.toString(), textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () async {
+                            await authProvider.retryBackendSession();
+                            if (context.mounted) {
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) => const AuthCheck(),
+                                ),
+                              );
+                            }
+                          },
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );

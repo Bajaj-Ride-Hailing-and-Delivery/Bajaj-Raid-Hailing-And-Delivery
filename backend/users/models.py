@@ -11,12 +11,37 @@ class User(AbstractUser):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     phone_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    firebase_uid = models.CharField(max_length=128, unique=True, null=True, blank=True)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='passenger')
     full_name = models.CharField(max_length=150, blank=True)
     is_approved = models.BooleanField(default=True)
     fcm_token = models.TextField(blank=True, null=True)
     emergency_contact = models.CharField(max_length=20, blank=True, null=True)
+    cancellation_count_24h = models.IntegerField(default=0)
+    last_cancellation_reset = models.DateTimeField(null=True, blank=True)
+    is_temporarily_blocked = models.BooleanField(default=False)
+    block_until = models.DateTimeField(null=True, blank=True)
+    referral_code = models.CharField(max_length=10, unique=True, null=True, blank=True)
+    referred_by = models.ForeignKey(
+        'self',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='referrals',
+    )
+    referral_bonus_etb = models.FloatField(default=0.0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def generate_referral_code(self):
+        import secrets
+        import string
+
+        while True:
+            code = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
+            if not User.objects.filter(referral_code=code).exclude(pk=self.pk).exists():
+                self.referral_code = code
+                self.save(update_fields=['referral_code'])
+                return code
 
     def __str__(self):
         return f"{self.username} ({self.role})"
@@ -46,6 +71,10 @@ class DriverProfile(models.Model):
     is_online = models.BooleanField(default=False)
     current_latitude = models.FloatField(null=True, blank=True)
     current_longitude = models.FloatField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)  # STEP 6: Track last activity
+    last_oil_change_date = models.DateField(null=True, blank=True)
+    vehicle_inspection_expiry = models.DateField(null=True, blank=True)
+    insurance_renewal_date = models.DateField(null=True, blank=True)
     average_rating = models.FloatField(default=5.0)
     total_trips_completed = models.IntegerField(default=0)
     total_cancellations = models.IntegerField(default=0)
@@ -104,3 +133,19 @@ class DriverDocument(models.Model):
 
     def __str__(self):
         return f"{self.driver.full_name} - {self.doc_type}"
+
+
+class FavoriteLocation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='favorite_locations')
+    nickname = models.CharField(max_length=50)
+    landmark_name = models.CharField(max_length=150)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('user', 'nickname')
+
+    def __str__(self):
+        return f"{self.nickname}: {self.landmark_name}"

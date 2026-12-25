@@ -15,6 +15,7 @@ import 'package:driver_app/providers/registration_provider.dart';
 import '../../methods/map_theme_methods.dart';
 import '../../pushNotifications/push_notification.dart';
 import '../../helpers/map_tile_provider.dart';
+import '../../services/api_service.dart';
 import 'package:flutter_map/flutter_map.dart' as fmap;
 import 'package:latlong2/latlong.dart' as osm;
 import '../../widgets/debre_markos_map.dart';
@@ -31,6 +32,7 @@ class _HomePageState extends State<HomePage> {
       Completer<GoogleMapController>();
   GoogleMapController? controllerGoogleMap;
   Position? currentPositionOfDriver;
+  Timer? _heartbeatTimer;
   final fmap.MapController osmMapController = fmap.MapController();
 
   List<fmap.Marker> _getOsmMarkers() {
@@ -270,6 +272,25 @@ class _HomePageState extends State<HomePage> {
       print('Error setting driver location: $e');
     }
 
+    void _startHeartbeat() {
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        final position = currentPositionOfDriver;
+        if (position == null || !isDriverAvailable) return;
+        ApiService.sendHeartbeat(
+          latitude: position.latitude,
+          longitude: position.longitude,
+          isOnline: true,
+        ).then((result) {
+          if (result['statusCode'] != 200) {
+            debugPrint('Driver heartbeat failed: ${result['data']}');
+          }
+        }).catchError((Object error) {
+          debugPrint('Driver heartbeat failed: $error');
+        });
+      });
+    }
+
     newTripRequestReference = FirebaseDatabase.instance
         .ref()
         .child("drivers")
@@ -345,6 +366,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   goOfflineNow() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       try {
@@ -402,6 +425,12 @@ class _HomePageState extends State<HomePage> {
     Provider.of<RegistrationProvider>(context, listen: false)
         .retrieveCurrentDriverInfo();
     makeDriverLocationIcon();
+  }
+
+  @override
+  void dispose() {
+    _heartbeatTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -521,7 +550,29 @@ class _HomePageState extends State<HomePage> {
                                         ),
                                         Expanded(
                                           child: ElevatedButton(
-                                            onPressed: () {
+                                            onPressed: () async {
+                                              final nextOnlineStatus =
+                                                  !isDriverAvailable;
+                                              final apiResult =
+                                                  await ApiService.toggleOnlineStatus(
+                                                nextOnlineStatus,
+                                              );
+                                              if (apiResult['statusCode'] != 200) {
+                                                if (mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        apiResult['data']
+                                                                ?['error'] ??
+                                                            'Could not update driver status.',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                                return;
+                                              }
+
                                               if (!isDriverAvailable) {
                                                 //go online
                                                 goOnlineNow();
@@ -538,6 +589,7 @@ class _HomePageState extends State<HomePage> {
                                                   isDriverAvailable = true;
                                                 });
                                                 _saveDriverStatus(true);
+                                                _startHeartbeat();
                                               } else {
                                                 //go offline
                                                 goOfflineNow();

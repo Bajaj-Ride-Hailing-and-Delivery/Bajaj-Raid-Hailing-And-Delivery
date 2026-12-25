@@ -14,17 +14,23 @@ import {
   BadgeDollarSign,
   LogOut,
   Phone,
-  Globe
+  Globe,
+  TrendingUp,
+  Settings,
+  Bell
 } from "lucide-react";
 
 const NAV_ITEMS = [
   { name: "Overview", am: "ዳሽቦርድ", href: "/dashboard", icon: LayoutDashboard },
+  { name: "Analytics", am: "ትንታኔ", href: "/analytics", icon: TrendingUp },
+  { name: "Notifications", am: "ማሳወቂያዎች", href: "/notifications", icon: Bell },
   { name: "Live City Map", am: "የከተማ ካርታ", href: "/map", icon: Map },
   { name: "Drivers & Fleet", am: "አሽከርካሪዎች", href: "/drivers", icon: Car },
   { name: "Passengers", am: "ተሳፋሪዎች", href: "/passengers", icon: Users },
   { name: "Trips & Deliveries", am: "የጉዞ መዝገብ", href: "/trips", icon: Compass },
   { name: "Demand Heatmap", am: "የፍላጎት ካርታ", href: "/heatmap", icon: Flame },
   { name: "Tariff Calibration", am: "የታሪፍ ማስተካከያ", href: "/tariff", icon: BadgeDollarSign },
+  { name: "Settings", am: "ቅንብሮች", href: "/settings", icon: Settings },
   { name: "Public Portal", am: "የመግቢያ ገጽ", href: "/", icon: Globe },
 ];
 

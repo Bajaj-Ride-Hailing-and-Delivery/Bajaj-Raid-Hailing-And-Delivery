@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,12 +18,79 @@ class ApiService {
     await prefs.setString('jwt_access_token', token);
   }
 
+  static Future<Map<String, dynamic>> exchangeFirebaseSession({
+    required String role,
+  }) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return {'statusCode': 401, 'data': {'error': 'No Firebase user is signed in.'}};
+    }
+    try {
+      final idToken = await user.getIdToken(true);
+      final response = await http.post(
+        Uri.parse('$baseUrl/auth/firebase/exchange/'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'id_token': idToken, 'role': role}),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data['tokens'] != null) {
+        await setToken(data['tokens']['access']);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('jwt_refresh_token', data['tokens']['refresh']);
+      }
+      return {'statusCode': response.statusCode, 'data': data};
+    } catch (e) {
+      return {'statusCode': 500, 'data': {'error': 'Backend session exchange failed: $e'}};
+    }
+  }
+
   static Future<void> clearToken() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('jwt_access_token');
+    await prefs.remove('jwt_refresh_token');
+  }
+
+  static Future<void> _refreshTokenIfNeeded() async {
+    final prefs = await SharedPreferences.getInstance();
+    final access = prefs.getString('jwt_access_token');
+    final refresh = prefs.getString('jwt_refresh_token');
+    if (access == null || refresh == null) return;
+
+    final parts = access.split('.');
+    if (parts.length != 3) return;
+    Map<String, dynamic> claims;
+    try {
+      claims = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      ) as Map<String, dynamic>;
+    } on FormatException {
+      return;
+    }
+    final expiry = claims['exp'];
+    if (expiry is! num ||
+        expiry > DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60) {
+      return;
+    }
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/auth/token/refresh/'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'refresh': refresh}),
+    ).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      await prefs.remove('jwt_access_token');
+      await prefs.remove('jwt_refresh_token');
+      return;
+    }
+    final data = jsonDecode(response.body);
+    await prefs.setString('jwt_access_token', data['access']);
+    if (data['refresh'] != null) {
+      await prefs.setString('jwt_refresh_token', data['refresh']);
+    }
   }
 
   static Future<Map<String, String>> _authHeaders() async {
+    await _refreshTokenIfNeeded();
     final token = await getToken();
     return {
       'Content-Type': 'application/json',
@@ -135,22 +203,32 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> updateDriverProfile({
+    String? fullName,
     String? licenseNumber,
+    String? kebeleIdNumber,
     String? vehicleType,
     String? vehiclePlate,
     String? vehicleColor,
     String? vehicleModel,
     String? fcmToken,
+    String? lastOilChangeDate,
+    String? vehicleInspectionExpiry,
+    String? insuranceRenewalDate,
   }) async {
     try {
       final headers = await _authHeaders();
       final body = <String, dynamic>{};
+      if (fullName != null) body['full_name'] = fullName;
       if (licenseNumber != null) body['license_number'] = licenseNumber;
+      if (kebeleIdNumber != null) body['kebele_id_number'] = kebeleIdNumber;
       if (vehicleType != null) body['vehicle_type'] = vehicleType;
       if (vehiclePlate != null) body['vehicle_plate_number'] = vehiclePlate;
       if (vehicleColor != null) body['vehicle_color'] = vehicleColor;
       if (vehicleModel != null) body['vehicle_model'] = vehicleModel;
       if (fcmToken != null) body['fcm_token'] = fcmToken;
+      if (lastOilChangeDate != null) body['last_oil_change_date'] = lastOilChangeDate;
+      if (vehicleInspectionExpiry != null) body['vehicle_inspection_expiry'] = vehicleInspectionExpiry;
+      if (insuranceRenewalDate != null) body['insurance_renewal_date'] = insuranceRenewalDate;
 
       final response = await http
           .put(
@@ -387,5 +465,82 @@ class ApiService {
         'data': {'error': 'Network error: $e'}
       };
     }
+  }
+
+  static Future<Map<String, dynamic>> sendHeartbeat({
+    required double latitude,
+    required double longitude,
+    required bool isOnline,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/auth/heartbeat/'),
+      headers: headers,
+      body: jsonEncode({
+        'latitude': latitude,
+        'longitude': longitude,
+        'is_online': isOnline,
+      }),
+    ).timeout(const Duration(seconds: 30));
+    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+  }
+
+  static Future<Map<String, dynamic>> getEnhancedEarnings() async {
+    final headers = await _authHeaders();
+    final response = await http.get(Uri.parse('$baseUrl/trips/earnings/enhanced/'), headers: headers).timeout(const Duration(seconds: 30));
+    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+  }
+
+  static Future<Map<String, dynamic>> recalculateFare(
+    String tripId,
+    double actualDistanceKm,
+    double actualDurationMinutes,
+  ) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/trips/$tripId/recalculate-fare/'),
+      headers: headers,
+      body: jsonEncode({
+        'actual_distance_km': actualDistanceKm,
+        'actual_duration_minutes': actualDurationMinutes,
+      }),
+    ).timeout(const Duration(seconds: 30));
+    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+  }
+
+  static Future<Map<String, dynamic>> getFilteredTripHistory({
+    String? startDate,
+    String? endDate,
+    String? tripType,
+    String? paymentMethod,
+    String? status,
+  }) async {
+    final headers = await _authHeaders();
+    final params = <String, String>{};
+    if (startDate != null) params['start_date'] = startDate;
+    if (endDate != null) params['end_date'] = endDate;
+    if (tripType != null) params['trip_type'] = tripType;
+    if (paymentMethod != null) params['payment_method'] = paymentMethod;
+    if (status != null) params['status'] = status;
+    final uri = Uri.parse('$baseUrl/trips/history/filtered/').replace(queryParameters: params);
+    final response = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
+    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+  }
+
+  static Future<Map<String, dynamic>?> getTripChat(String tripId) async {
+    final headers = await _authHeaders();
+    final response = await http.get(Uri.parse('$baseUrl/trips/$tripId/chat/'), headers: headers).timeout(const Duration(seconds: 30));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    return null;
+  }
+
+  static Future<Map<String, dynamic>> sendTripChat(String tripId, String message) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/trips/$tripId/chat/'),
+      headers: headers,
+      body: jsonEncode({'message': message}),
+    ).timeout(const Duration(seconds: 30));
+    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
   }
 }

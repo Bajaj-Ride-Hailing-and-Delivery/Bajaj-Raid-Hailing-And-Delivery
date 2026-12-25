@@ -9,3 +9,4 @@ gunicorn
 python-dotenv
 Pillow
 whitenoise
+firebase-admin>=6.0.0

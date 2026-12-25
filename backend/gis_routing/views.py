@@ -5,10 +5,12 @@ from rest_framework import status
 from django.db.models import Q
 from django.core.cache import cache
 from drf_yasg.utils import swagger_auto_schema
+import time
 
 from .models import Landmark, RoadSegment
 from .serializers import LandmarkSerializer, RoadSegmentSerializer, RouteEstimateInputSerializer
 from .routing_engine import DijkstraRouter, haversine_distance_meters
+from .a_star_router import AStarRouter
 from users.permissions import IsAdminRole
 from trips.models import Tariff
 
@@ -124,6 +126,46 @@ def estimate_route_fare(request):
     )
 
     return Response(result, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def algorithm_comparison(request):
+    try:
+        pickup_lat = float(request.query_params['pickup_lat'])
+        pickup_lng = float(request.query_params['pickup_lng'])
+        dropoff_lat = float(request.query_params['dropoff_lat'])
+        dropoff_lng = float(request.query_params['dropoff_lng'])
+    except (KeyError, ValueError, TypeError):
+        return Response({'error': 'pickup_lat, pickup_lng, dropoff_lat, and dropoff_lng are required.'}, status=400)
+
+    dijkstra_start = time.perf_counter()
+    dijkstra_result = DijkstraRouter().calculate_route_and_fare(
+        pickup_lat, pickup_lng, dropoff_lat, dropoff_lng
+    )
+    dijkstra_ms = (time.perf_counter() - dijkstra_start) * 1000
+
+    astar_start = time.perf_counter()
+    astar_result = AStarRouter().calculate_route_and_fare(
+        pickup_lat, pickup_lng, dropoff_lat, dropoff_lng
+    )
+    astar_ms = (time.perf_counter() - astar_start) * 1000
+
+    faster = 'A*' if astar_ms < dijkstra_ms else 'Dijkstra'
+    return Response({
+        'dijkstra': {
+            **dijkstra_result,
+            'computation_time_ms': round(dijkstra_ms, 3),
+        },
+        'astar': {
+            **astar_result,
+            'computation_time_ms': round(astar_ms, 3),
+        },
+        'comparison': {
+            'faster_algorithm': faster,
+            'time_difference_ms': round(abs(dijkstra_ms - astar_ms), 3),
+        },
+    })
 
 
 @swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer)

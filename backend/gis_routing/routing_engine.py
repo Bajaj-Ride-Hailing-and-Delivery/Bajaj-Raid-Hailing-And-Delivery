@@ -132,7 +132,7 @@ class DijkstraRouter:
             dist_km = round(direct_dist / 1000.0, 2)
             est_minutes = round((dist_km / 20.0) * 60.0, 1)
 
-            fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery)
+            fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery, duration_minutes=est_minutes)
 
             return {
                 'distance_km': dist_km,
@@ -149,7 +149,7 @@ class DijkstraRouter:
             direct_dist = haversine_distance_meters(pickup_lat, pickup_lng, dropoff_lat, dropoff_lng)
             dist_km = round(direct_dist / 1000.0, 2)
             est_minutes = round((dist_km / 20.0) * 60.0, 1)
-            fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery)
+            fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery, duration_minutes=est_minutes)
             return {
                 'distance_km': dist_km,
                 'duration_minutes': max(1.0, est_minutes),
@@ -168,7 +168,7 @@ class DijkstraRouter:
         dist_km = round(total_dist_meters / 1000.0, 2)
         est_minutes = round(total_time_sec / 60.0, 1)
 
-        fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery)
+        fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery, duration_minutes=est_minutes)
 
         return {
             'distance_km': dist_km,

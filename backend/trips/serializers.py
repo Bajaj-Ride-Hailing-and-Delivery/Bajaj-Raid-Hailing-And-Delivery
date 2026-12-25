@@ -1,87 +1,165 @@
+"""
+Serializers for bid validation API.
+STEP 5: Bid Validation Backend
+"""
+
 from rest_framework import serializers
-from .models import Tariff, Trip, TripStateLog, Rating, CancellationLog
-from users.serializers import UserSerializer, DriverProfileSerializer
+from .models import Trip, Tariff, Rating, CancellationLog
+
 
 class TariffSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tariff
-        fields = (
-            'id', 'name', 'base_fare_etb', 'delivery_base_fare_etb',
-            'per_km_rate_etb', 'min_fare_etb', 'road_condition_surcharge_etb',
-            'is_active', 'created_at'
-        )
+        fields = '__all__'
 
 
 class TripSerializer(serializers.ModelSerializer):
-    passenger_details = serializers.SerializerMethodField()
-    driver_details = serializers.SerializerMethodField()
+    passenger_name = serializers.SerializerMethodField()
+    driver_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Trip
-        fields = (
-            'id', 'passenger', 'passenger_details', 'driver', 'driver_details',
-            'trip_type', 'status', 'pickup_landmark_name', 'dropoff_landmark_name',
-            'pickup_latitude', 'pickup_longitude', 'dropoff_latitude', 'dropoff_longitude',
-            'distance_km', 'estimated_duration_minutes', 'fare_amount_etb', 'payment_method',
-            'recipient_name', 'recipient_phone', 'delivery_code', 'is_delivery_verified',
-            'created_at', 'updated_at'
-        )
+        fields = '__all__'
 
-    def get_passenger_details(self, obj):
-        return UserSerializer(obj.passenger, context=self.context).data
+    def get_passenger_name(self, obj):
+        return obj.passenger.full_name or obj.passenger.username
 
-    def get_driver_details(self, obj):
-        if obj.driver:
-            # Pass trip=obj in context so DriverProfileSerializer can evaluate passenger assignment policy
-            ctx = dict(self.context)
-            ctx['trip'] = obj
-            return DriverProfileSerializer(obj.driver, context=ctx).data
-        return None
+    def get_driver_name(self, obj):
+        return obj.driver.full_name if obj.driver else None
 
     def to_representation(self, instance):
-        ret = super().to_representation(instance)
+        data = super().to_representation(instance)
         request = self.context.get('request')
+        user = getattr(request, 'user', None)
 
-        # Strict Privacy Rules:
-        if request and request.user and request.user.is_authenticated:
-            is_owner_passenger = (instance.passenger == request.user)
-            is_admin = (getattr(request.user, 'role', None) == 'admin' or request.user.is_staff)
+        if instance.status == 'completed':
+            data.pop('delivery_code', None)
 
-            # Rule 1 & 2: Recipient Name & Phone are visible ONLY to the passenger who created the delivery and Admin
-            if not (is_owner_passenger or is_admin):
-                ret.pop('recipient_name', None)
-                ret.pop('recipient_phone', None)
+        if not instance.trip_type == 'delivery':
+            data.pop('recipient_name', None)
+            data.pop('recipient_phone', None)
+            data.pop('delivery_code', None)
+            return data
 
-            # Rule 3 & 4: Delivery PIN is visible ONLY to owner passenger or Admin on active deliveries (never on completed deliveries)
-            if not (is_owner_passenger or is_admin) or instance.status == 'completed' or instance.is_delivery_verified:
-                ret.pop('delivery_code', None)
-        else:
-            ret.pop('recipient_name', None)
-            ret.pop('recipient_phone', None)
-            ret.pop('delivery_code', None)
+        is_admin = bool(user and (getattr(user, 'role', None) == 'admin' or user.is_staff))
+        is_owner = bool(user and instance.passenger == user)
+        is_driver = bool(
+            user
+            and instance.driver
+            and instance.driver.user == user
+        )
 
-        return ret
+        if instance.status == 'completed':
+            data.pop('delivery_code', None)
+
+        if is_owner:
+            return data
+
+        if is_admin:
+            data.pop('delivery_code', None)
+            return data
+
+        if is_driver:
+            data.pop('recipient_name', None)
+            data.pop('recipient_phone', None)
+            data.pop('delivery_code', None)
+            return data
+
+        data.pop('recipient_name', None)
+        data.pop('recipient_phone', None)
+        data.pop('delivery_code', None)
+        return data
 
 
 class TripCreateInputSerializer(serializers.Serializer):
-    trip_type = serializers.ChoiceField(choices=['ride', 'delivery'], default='ride')
+    trip_type = serializers.ChoiceField(choices=('ride', 'delivery'))
     pickup_landmark_name = serializers.CharField(max_length=150)
     dropoff_landmark_name = serializers.CharField(max_length=150)
     pickup_latitude = serializers.FloatField(min_value=10.0, max_value=10.6)
     pickup_longitude = serializers.FloatField(min_value=37.5, max_value=38.0)
     dropoff_latitude = serializers.FloatField(min_value=10.0, max_value=10.6)
     dropoff_longitude = serializers.FloatField(min_value=37.5, max_value=38.0)
-    recipient_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    recipient_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    recipient_name = serializers.CharField(required=False, allow_blank=True)
+    recipient_phone = serializers.CharField(required=False, allow_blank=True)
+    payment_method = serializers.ChoiceField(
+        choices=('cash', 'telebirr', 'cbe_birr', 'wallet'),
+        required=False,
+        default='cash',
+    )
+    scheduled_for = serializers.DateTimeField(required=False, allow_null=True)
+    insurance_opted = serializers.BooleanField(required=False, default=False)
+
+    def validate_scheduled_for(self, value):
+        if value is None:
+            return value
+        from django.utils import timezone
+        from datetime import timedelta
+
+        now = timezone.now()
+        if value <= now:
+            raise serializers.ValidationError('Scheduled time must be in the future.')
+        if value > now + timedelta(days=7):
+            raise serializers.ValidationError('Trips can only be scheduled up to 7 days ahead.')
+        return value
 
 
 class RatingSerializer(serializers.ModelSerializer):
     class Meta:
         model = Rating
-        fields = ('id', 'trip', 'passenger', 'driver', 'score', 'comment', 'created_at')
+        fields = '__all__'
 
 
 class CancellationLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = CancellationLog
-        fields = ('id', 'trip', 'cancelled_by_role', 'reason', 'timestamp')
+        fields = '__all__'
+
+
+class BidValidationRequestSerializer(serializers.Serializer):
+    """
+    Request serializer for bid validation endpoint.
+    """
+    pickup_latitude = serializers.FloatField(required=True, min_value=-90, max_value=90)
+    pickup_longitude = serializers.FloatField(required=True, min_value=-180, max_value=180)
+    dropoff_latitude = serializers.FloatField(required=True, min_value=-90, max_value=90)
+    dropoff_longitude = serializers.FloatField(required=True, min_value=-180, max_value=180)
+    bid_amount_etb = serializers.FloatField(required=True, min_value=0)
+    is_delivery = serializers.BooleanField(required=False, default=False)
+    is_peak_hour = serializers.BooleanField(required=False, default=False)
+
+    def validate_bid_amount_etb(self, value):
+        """
+        Ensure bid amount is positive.
+        """
+        if value <= 0:
+            raise serializers.ValidationError("Bid amount must be greater than 0 ETB")
+        return value
+
+
+class BidValidationResponseSerializer(serializers.Serializer):
+    """
+    Response serializer for bid validation.
+    """
+    valid = serializers.BooleanField()
+    errors = serializers.ListField(child=serializers.CharField())
+    warnings = serializers.ListField(child=serializers.CharField())
+    calculated_fare = serializers.FloatField()
+    bid_amount = serializers.FloatField()
+    suggested_fare = serializers.FloatField()
+    min_allowed = serializers.FloatField()
+    max_allowed = serializers.FloatField()
+    distance_km = serializers.FloatField()
+    duration_minutes = serializers.FloatField()
+    surge_multiplier = serializers.FloatField()
+
+
+class FareEstimateSerializer(serializers.Serializer):
+    """
+    Serializer for fare estimation endpoint.
+    """
+    pickup_latitude = serializers.FloatField(required=True)
+    pickup_longitude = serializers.FloatField(required=True)
+    dropoff_latitude = serializers.FloatField(required=True)
+    dropoff_longitude = serializers.FloatField(required=True)
+    is_delivery = serializers.BooleanField(required=False, default=False)
+    is_peak_hour = serializers.BooleanField(required=False, default=False)

@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_gen/gen_l10n/app_localizations.dart';
 import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -51,6 +53,16 @@ class MyApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Debre Markos Smart Taxi',
         debugShowCheckedModeBanner: false,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [
+          Locale('en'),
+          Locale('am'),
+        ],
         theme: ThemeData(
           useMaterial3: true,
           scaffoldBackgroundColor: const Color(0xFF0A0A0A),
@@ -105,7 +117,7 @@ class AuthCheck extends StatelessWidget {
         }
 
         return FutureBuilder<bool>(
-          future: authProvider.checkIfUserIsBlocked(),
+          future: authProvider.ensureBackendSession(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const SafeArea(
@@ -115,12 +127,42 @@ class AuthCheck extends StatelessWidget {
               );
             }
 
-            if (snapshot.hasData && snapshot.data == true) {
-              return const BlockedScreen();
+            if (snapshot.data != true) {
+              return Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          authProvider.backendSessionError ??
+                              'Could not connect to the service.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () async {
+                            await authProvider.retryBackendSession();
+                            if (context.mounted) {
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) => const AuthCheck(),
+                                ),
+                              );
+                            }
+                          },
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
             }
 
             return FutureBuilder<bool>(
-              future: authProvider.checkUserFieldsFilled(),
+              future: authProvider.checkIfUserIsBlocked(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const SafeArea(
@@ -131,10 +173,26 @@ class AuthCheck extends StatelessWidget {
                 }
 
                 if (snapshot.hasData && snapshot.data == true) {
-                  return const HomePage();
-                } else {
-                  return const RegisterScreen();
+                  return const BlockedScreen();
                 }
+
+                return FutureBuilder<bool>(
+                  future: authProvider.checkUserFieldsFilled(),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const SafeArea(
+                        child: Scaffold(
+                          body: Center(child: CircularProgressIndicator()),
+                        ),
+                      );
+                    }
+
+                    if (snapshot.hasData && snapshot.data == true) {
+                      return const HomePage();
+                    }
+                    return const RegisterScreen();
+                  },
+                );
               },
             );
           },

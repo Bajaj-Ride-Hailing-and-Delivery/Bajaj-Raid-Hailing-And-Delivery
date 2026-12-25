@@ -1,43 +1,55 @@
-"""
-Management command to create admin superuser
-Run with: python manage.py create_admin
-"""
-from django.core.management.base import BaseCommand
+import os
+
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.management.base import BaseCommand, CommandError
+
 
 User = get_user_model()
 
 
 class Command(BaseCommand):
-    help = 'Creates an admin superuser if one does not exist'
+    help = 'Creates the initial administrator from explicitly configured environment variables'
 
     def handle(self, *args, **options):
-        username = 'admin'
-        email = 'admin@bajaj.com'
-        password = 'BajajAdmin2024!'  # Change this after first login
-        
-        if User.objects.filter(username=username).exists():
-            self.stdout.write(
-                self.style.WARNING(f'Admin user "{username}" already exists')
+        username = os.environ.get('DJANGO_ADMIN_USERNAME', '').strip()
+        email = os.environ.get('DJANGO_ADMIN_EMAIL', '').strip()
+        password = os.environ.get('DJANGO_ADMIN_PASSWORD', '')
+        if not username or not email or not password:
+            raise CommandError(
+                'Set DJANGO_ADMIN_USERNAME, DJANGO_ADMIN_EMAIL, and '
+                'DJANGO_ADMIN_PASSWORD to create the initial administrator.'
             )
+
+        existing_user = User.objects.filter(username=username).first()
+        if existing_user:
+            if not existing_user.is_superuser:
+                raise CommandError(
+                    f'Username "{username}" already exists but is not a superuser; '
+                    'choose a different DJANGO_ADMIN_USERNAME.'
+                )
+            if existing_user.role != 'admin':
+                existing_user.role = 'admin'
+                existing_user.save(update_fields=['role'])
+            self.stdout.write(self.style.SUCCESS(
+                f'Administrator "{username}" already exists; no password was changed.'
+            ))
             return
-        
-        User.objects.create_superuser(
+
+        admin = User(
             username=username,
             email=email,
-            password=password
+            role='admin',
+            is_approved=True,
         )
-        
-        self.stdout.write(
-            self.style.SUCCESS(
-                f'Successfully created superuser "{username}"'
-            )
+        validate_password(password, user=admin)
+        admin = User.objects.create_superuser(
+            username=username,
+            email=email,
+            password=password,
+            role='admin',
+            is_approved=True,
         )
-        self.stdout.write(f'Username: {username}')
-        self.stdout.write(f'Email: {email}')
-        self.stdout.write(f'Password: {password}')
-        self.stdout.write(
-            self.style.WARNING(
-                'IMPORTANT: Change this password immediately after first login!'
-            )
-        )
+        self.stdout.write(self.style.SUCCESS(
+            f'Administrator "{admin.username}" created successfully.'
+        ))

@@ -8,6 +8,7 @@ import 'package:passenger_app/authentication/register_screen.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import '../authentication/otp_screen.dart';
 import '../models/user_model.dart';
+import '../services/api_service.dart';
 
 class AuthenticationProvider extends ChangeNotifier {
   CommonMethods commonMethods = CommonMethods();
@@ -17,6 +18,8 @@ class AuthenticationProvider extends ChangeNotifier {
   bool _isGoogleSignInLoading = false;
   String? _uid;
   String? _phoneNumber;
+  Future<bool>? _backendSessionFuture;
+  String? _backendSessionError;
 
   UserModel? _userModel;
 
@@ -28,6 +31,39 @@ class AuthenticationProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isGoogleSignedIn => _isGoogleSignedIn;
   bool get isGoogleSigInLoading => _isGoogleSignInLoading;
+  String? get backendSessionError => _backendSessionError;
+
+  Future<bool> ensureBackendSession() {
+    return _backendSessionFuture ??= _exchangeBackendSession();
+  }
+
+  Future<bool> retryBackendSession() {
+    _backendSessionFuture = null;
+    _backendSessionError = null;
+    return ensureBackendSession();
+  }
+
+  Future<bool> _exchangeBackendSession() async {
+    final result = await ApiService.exchangeFirebaseSession(role: 'passenger');
+    final successful = result['statusCode'] == 200;
+    _backendSessionError = successful
+        ? null
+        : (result['data']?['error']?.toString() ?? 'Could not authenticate with the backend.');
+    notifyListeners();
+    return successful;
+  }
+
+  Future<bool> _requireBackendSession(BuildContext context) async {
+    final successful = await ensureBackendSession();
+    if (!successful) {
+      commonMethods.displaySnackBar(
+        _backendSessionError ?? 'Could not authenticate with the backend.',
+        context,
+      );
+      _backendSessionFuture = null;
+    }
+    return successful;
+  }
 
   final FirebaseAuth firebaseAuth = FirebaseAuth.instance;
   final FirebaseFirestore firebaseFirestore = FirebaseFirestore.instance;
@@ -117,6 +153,11 @@ class AuthenticationProvider extends ChangeNotifier {
       if (user != null) {
         _uid = user.uid;
         notifyListeners();
+        if (!await _requireBackendSession(context)) {
+          _isLoading = false;
+          notifyListeners();
+          return;
+        }
         onSuccess();
       }
 
@@ -296,6 +337,10 @@ class AuthenticationProvider extends ChangeNotifier {
         _uid = user.uid;
         _isGoogleSignedIn = true;
         notifyListeners();
+        if (!await _requireBackendSession(context)) {
+          stopGoogleLoading();
+          return;
+        }
       }
       onSuccess();
       stopGoogleLoading();
@@ -311,6 +356,9 @@ class AuthenticationProvider extends ChangeNotifier {
     try {
       await firebaseAuth.signOut();
       await googleSignIn.signOut();
+      await ApiService.clearToken();
+      _backendSessionFuture = null;
+      _backendSessionError = null;
 
       _uid = null;
       _isGoogleSignedIn = false;

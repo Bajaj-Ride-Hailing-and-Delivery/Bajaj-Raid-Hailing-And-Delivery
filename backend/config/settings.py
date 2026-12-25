@@ -8,6 +8,7 @@ from datetime import timedelta
 import os
 from dotenv import load_dotenv
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -15,13 +16,28 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Load environment variables from .env file
 load_dotenv(BASE_DIR / '.env')
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'django-insecure-smart-bajaj-debre-markos-system-key-2026-sec-prod')
+# Production settings fail closed when required security configuration is missing.
+DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() in ('true', '1', 't')
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY must be configured when DEBUG is disabled.'
+        )
+    SECRET_KEY = 'django-insecure-local-development-only-key'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DJANGO_DEBUG', 'True').lower() in ('true', '1', 't')
-
-ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', '*').split(',')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv(
+        'DJANGO_ALLOWED_HOSTS',
+        'localhost,127.0.0.1' if DEBUG else '',
+    ).split(',')
+    if host.strip()
+]
+if not DEBUG and (not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS):
+    raise ImproperlyConfigured(
+        'Set DJANGO_ALLOWED_HOSTS to explicit production hostnames; wildcards are not allowed.'
+    )
 
 
 # Application definition
@@ -45,6 +61,7 @@ INSTALLED_APPS = [
     'users.apps.UsersConfig',
     'gis_routing.apps.GisRoutingConfig',
     'trips.apps.TripsConfig',
+    'notifications.apps.NotificationsConfig',  # STEP 3: FCM notifications
 ]
 
 MIDDLEWARE = [
@@ -146,13 +163,14 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 
 # CORS Configuration
-
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOWED_ORIGINS = [
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:8000',
-    'http://127.0.0.1:8000',
+    origin.strip()
+    for origin in os.getenv(
+        'CORS_ALLOWED_ORIGINS',
+        'http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000',
+    ).split(',')
+    if origin.strip()
 ]
 
 
@@ -188,3 +206,14 @@ SIMPLE_JWT = {
 }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# ============================================================================
+# FIREBASE CLOUD MESSAGING (FCM) SETTINGS - STEP 3
+# ============================================================================
+# Firebase Admin SDK for push notifications
+# Service account key file should be placed in backend/config/
+FIREBASE_SERVICE_ACCOUNT_KEY = os.getenv(
+    'FIREBASE_SERVICE_ACCOUNT_KEY',
+    str(BASE_DIR / 'config' / 'firebase-service-account.json')
+)
+

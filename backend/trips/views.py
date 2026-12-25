@@ -4,8 +4,11 @@ from rest_framework.response import Response
 from rest_framework import status
 from django.db import transaction
 from django.db.models import Sum, Count, Q, Avg
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from datetime import timedelta
 
-from .models import Tariff, Trip, TripStateLog, Rating, CancellationLog, EmergencyAlert
+from .models import Tariff, Trip, TripStateLog, Rating, CancellationLog, EmergencyAlert, ChatMessage
 from .serializers import TariffSerializer, TripSerializer, TripCreateInputSerializer, RatingSerializer, CancellationLogSerializer
 from users.models import User, DriverProfile
 from users.permissions import IsAdminRole, IsDriverRole, IsPassengerRole
@@ -42,10 +45,20 @@ def create_trip_request(request):
         dropoff_longitude=data['dropoff_longitude'],
         distance_km=route_data['distance_km'],
         estimated_duration_minutes=route_data['duration_minutes'],
+        fare_estimate_etb=route_data['fare_etb'],
         fare_amount_etb=route_data['fare_etb'],
+        surge_multiplier=route_data['surge_multiplier'],
+        payment_method=data['payment_method'],
+        scheduled_for=data.get('scheduled_for'),
+        is_scheduled=data.get('scheduled_for') is not None,
+        insurance_opted=data['insurance_opted'],
         recipient_name=data.get('recipient_name'),
         recipient_phone=data.get('recipient_phone')
     )
+    if trip.insurance_opted:
+        trip.fare_estimate_etb += trip.insurance_fee_etb
+        trip.fare_amount_etb += trip.insurance_fee_etb
+        trip.save(update_fields=['fare_estimate_etb', 'fare_amount_etb'])
 
     if data['trip_type'] == 'delivery':
         trip.generate_delivery_code()
@@ -383,7 +396,7 @@ def generate_trip_receipt(request, trip_id):
                 'road_condition_surcharge_etb': road_surcharge,
                 'total_calculated_fare_etb': trip.fare_amount_etb,
             },
-            'payment_method': 'Cash (ETB)',
+                'payment_method': trip.get_payment_method_display(),
             'status': trip.get_status_display()
         }, status=status.HTTP_200_OK)
     except Trip.DoesNotExist:
@@ -407,6 +420,21 @@ def cancel_trip(request, trip_id):
 
     user = request.user
 
+    if user.is_temporarily_blocked:
+        if user.block_until and user.block_until > timezone.now():
+            return Response({
+                'error': 'Account temporarily blocked due to excessive cancellations.',
+                'blocked_until': user.block_until,
+            }, status=status.HTTP_403_FORBIDDEN)
+        user.is_temporarily_blocked = False
+        user.block_until = None
+        user.save(update_fields=['is_temporarily_blocked', 'block_until'])
+
+    now = timezone.now()
+    if user.last_cancellation_reset and now - user.last_cancellation_reset >= timedelta(hours=24):
+        user.cancellation_count_24h = 0
+        user.last_cancellation_reset = None
+
     # Check authorization (must be trip's passenger or assigned driver)
     is_passenger = (trip.passenger == user)
     is_assigned_driver = (trip.driver and trip.driver.user == user)
@@ -417,7 +445,9 @@ def cancel_trip(request, trip_id):
     if not trip.can_transition_to('cancelled'):
         return Response({'error': f'Cannot cancel trip in status {trip.status}.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    role_str = 'passenger' if is_passenger else 'driver'
     trip.status = 'cancelled'
+    trip.cancelled_by = role_str
     trip.save()
 
     # If cancelled by driver, increment cancellation count and check quality flag
@@ -425,7 +455,23 @@ def cancel_trip(request, trip_id):
         trip.driver.total_cancellations += 1
         trip.driver.check_quality_flag()
 
-    role_str = 'passenger' if is_passenger else 'driver'
+    if user.cancellation_count_24h == 0:
+        user.last_cancellation_reset = now
+    user.cancellation_count_24h += 1
+    warning = None
+    if user.cancellation_count_24h >= 5:
+        user.is_temporarily_blocked = True
+        user.block_until = now + timedelta(hours=24)
+        warning = 'Account temporarily blocked for 24 hours after 5 cancellations.'
+    elif user.cancellation_count_24h >= 3:
+        warning = f"You have cancelled {user.cancellation_count_24h} trips in 24 hours."
+    user.save(update_fields=[
+        'cancellation_count_24h',
+        'last_cancellation_reset',
+        'is_temporarily_blocked',
+        'block_until',
+    ])
+
     cancellation = CancellationLog.objects.create(
         trip=trip,
         cancelled_by_role=role_str,
@@ -436,7 +482,9 @@ def cancel_trip(request, trip_id):
     return Response({
         'message': 'Trip cancelled successfully.',
         'cancellation': CancellationLogSerializer(cancellation).data,
-        'trip': TripSerializer(trip, context={'request': request}).data
+        'trip': TripSerializer(trip, context={'request': request}).data,
+        'warning': warning,
+        'cancellations_today': user.cancellation_count_24h,
     }, status=status.HTTP_200_OK)
 
 
@@ -447,6 +495,27 @@ def admin_demand_heatmap(request):
     Kebele-by-Kebele Transport Demand Heatmap API for Municipal Transport Officers.
     Aggregates trip requests and volume across Debre Markos Kebeles.
     """
+    days_param = request.query_params.get('days')
+    if days_param:
+        try:
+            days = max(1, min(int(days_param), 365))
+        except ValueError:
+            return Response({'error': 'days must be an integer.'}, status=400)
+        start_date = timezone.now() - timedelta(days=days)
+        trips = Trip.objects.filter(created_at__gte=start_date)
+        return Response({
+            'pickup_hotspots': [
+                {'lat': trip.pickup_latitude, 'lng': trip.pickup_longitude, 'weight': 1}
+                for trip in trips
+            ],
+            'dropoff_hotspots': [
+                {'lat': trip.dropoff_latitude, 'lng': trip.dropoff_longitude, 'weight': 1}
+                for trip in trips
+            ],
+            'total_trips': trips.count(),
+            'date_range': {'start': start_date, 'end': timezone.now()},
+        })
+
     kebele_stats = (
         Landmark.objects.values('kebele')
         .annotate(total_landmarks=Count('id'))
@@ -592,3 +661,383 @@ def driver_earnings(request):
             'commission_paid_etb': round(driver.total_commission_paid_etb, 2),
         }
     }, status=status.HTTP_200_OK)
+
+
+# ============================================================================
+# STEP 5: BID VALIDATION ENDPOINTS
+# ============================================================================
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def validate_bid(request):
+    """
+    Validates a passenger's bid amount against fare rules.
+    
+    POST /api/trips/validate-bid/
+    {
+        "pickup_latitude": 11.0837,
+        "pickup_longitude": 37.7183,
+        "dropoff_latitude": 11.0920,
+        "dropoff_longitude": 37.7250,
+        "bid_amount_etb": 75.0,
+        "is_delivery": false,
+        "is_peak_hour": false
+    }
+    
+    Returns:
+    {
+        "valid": true/false,
+        "errors": ["list of errors"],
+        "warnings": ["list of warnings"],
+        "calculated_fare": 70.0,
+        "bid_amount": 75.0,
+        "suggested_fare": 70.0,
+        "min_allowed": 30.0,
+        "max_allowed": 105.0,
+        "distance_km": 2.5,
+        "duration_minutes": 10.0,
+        "surge_multiplier": 1.0
+    }
+    """
+    from .serializers import BidValidationRequestSerializer
+    
+    serializer = BidValidationRequestSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    data = serializer.validated_data
+    
+    # Calculate route and fare using routing engine
+    router = DijkstraRouter()
+    route_data = router.calculate_route_and_fare(
+        data['pickup_latitude'],
+        data['pickup_longitude'],
+        data['dropoff_latitude'],
+        data['dropoff_longitude'],
+        is_delivery=data.get('is_delivery', False)
+    )
+    
+    # Get active tariff
+    tariff = Tariff.objects.filter(is_active=True).first()
+    if not tariff:
+        return Response(
+            {'error': 'No active tariff found'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+    
+    # Validate bid
+    validation_result = tariff.validate_bid(
+        bid_amount_etb=data['bid_amount_etb'],
+        calculated_fare_etb=route_data['fare_etb']
+    )
+    
+    # Combine route data with validation result
+    response_data = {
+        'valid': validation_result['valid'],
+        'errors': validation_result['errors'],
+        'warnings': validation_result['warnings'],
+        'calculated_fare': route_data['fare_etb'],
+        'bid_amount': data['bid_amount_etb'],
+        'suggested_fare': validation_result['suggested_fare'],
+        'min_allowed': validation_result['min_allowed'],
+        'max_allowed': validation_result['max_allowed'],
+        'distance_km': route_data['distance_km'],
+        'duration_minutes': route_data['duration_minutes'],
+        'surge_multiplier': route_data['surge_multiplier']
+    }
+    
+    return Response(response_data, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def estimate_fare(request):
+    """
+    Estimates fare for a trip without validation.
+    
+    POST /api/trips/estimate-fare/
+    {
+        "pickup_latitude": 11.0837,
+        "pickup_longitude": 37.7183,
+        "dropoff_latitude": 11.0920,
+        "dropoff_longitude": 37.7250,
+        "is_delivery": false,
+        "is_peak_hour": false
+    }
+    
+    Returns:
+    {
+        "fare_etb": 70.0,
+        "distance_km": 2.5,
+        "duration_minutes": 10.0,
+        "surge_multiplier": 1.0,
+        "bid_range": {
+            "min": 30.0,
+            "max": 105.0,
+            "suggested": 70.0
+        },
+        "routing_method": "dijkstra_road_network"
+    }
+    """
+    from .serializers import FareEstimateSerializer
+    
+    serializer = FareEstimateSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    data = serializer.validated_data
+    
+    # Calculate route and fare
+    router = DijkstraRouter()
+    route_data = router.calculate_route_and_fare(
+        data['pickup_latitude'],
+        data['pickup_longitude'],
+        data['dropoff_latitude'],
+        data['dropoff_longitude'],
+        is_delivery=data.get('is_delivery', False)
+    )
+    
+    # Get valid bid range
+    tariff = Tariff.objects.filter(is_active=True).first()
+    if tariff:
+        bid_range = tariff.get_valid_bid_range(route_data['fare_etb'])
+    else:
+        bid_range = {'min': 30.0, 'max': 0, 'suggested': 0}
+    
+    return Response({
+        'fare_etb': route_data['fare_etb'],
+        'distance_km': route_data['distance_km'],
+        'duration_minutes': route_data['duration_minutes'],
+        'surge_multiplier': route_data['surge_multiplier'],
+        'bid_range': bid_range,
+        'routing_method': route_data.get('routing_method', 'unknown')
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_bid_range(request):
+    """
+    Returns valid bid range for a calculated fare.
+    
+    GET /api/trips/bid-range/?calculated_fare=70.0
+    
+    Returns:
+    {
+        "calculated_fare": 70.0,
+        "min_allowed": 30.0,
+        "max_allowed": 105.0,
+        "suggested": 70.0,
+        "increment": 5.0
+    }
+    """
+    calculated_fare = request.query_params.get('calculated_fare')
+    
+    if not calculated_fare:
+        return Response(
+            {'error': 'calculated_fare parameter is required'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    try:
+        calculated_fare = float(calculated_fare)
+    except ValueError:
+        return Response(
+            {'error': 'calculated_fare must be a valid number'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    tariff = Tariff.objects.filter(is_active=True).first()
+    if not tariff:
+        return Response(
+            {'error': 'No active tariff found'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+    
+    bid_range = tariff.get_valid_bid_range(calculated_fare)
+    
+    return Response({
+        'calculated_fare': calculated_fare,
+        'min_allowed': bid_range['min'],
+        'max_allowed': bid_range['max'],
+        'suggested': bid_range['suggested'],
+        'increment': 5.0
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsDriverRole])
+@transaction.atomic
+def recalculate_fare(request, trip_id):
+    trip = Trip.objects.select_for_update().select_related('driver').get(id=trip_id)
+    if trip.driver != request.user.driver_profile:
+        return Response({'error': 'Unauthorized.'}, status=403)
+    try:
+        actual_distance = float(request.data['actual_distance_km'])
+        actual_duration = float(request.data['actual_duration_minutes'])
+    except (KeyError, TypeError, ValueError):
+        return Response({'error': 'Valid actual_distance_km and actual_duration_minutes are required.'}, status=400)
+    if actual_distance < 0 or actual_duration < 0:
+        return Response({'error': 'Distance and duration cannot be negative.'}, status=400)
+
+    tariff = Tariff.objects.filter(is_active=True).first() or Tariff()
+    new_fare, surge = tariff.calculate_fare(
+        actual_distance,
+        is_delivery=trip.trip_type == 'delivery',
+        duration_minutes=actual_duration,
+        is_peak_hour=timezone.now().hour in range(7, 10) or timezone.now().hour in range(16, 20),
+    )
+    if trip.insurance_opted:
+        new_fare += trip.insurance_fee_etb
+
+    original = trip.fare_estimate_etb or trip.fare_amount_etb
+    difference_pct = abs(new_fare - original) / original if original else 0
+    trip.actual_distance_km = actual_distance
+    trip.actual_duration_minutes = actual_duration
+    trip.surge_multiplier = surge
+    if difference_pct > 0.15:
+        trip.fare_adjustment_etb = round(new_fare - original, 2)
+        trip.fare_amount_etb = new_fare
+        trip.save()
+        adjusted = True
+    else:
+        trip.save(update_fields=['actual_distance_km', 'actual_duration_minutes', 'surge_multiplier'])
+        adjusted = False
+
+    return Response({
+        'fare_adjusted': adjusted,
+        'original_fare': original,
+        'new_fare': new_fare,
+        'adjustment': trip.fare_adjustment_etb,
+        'reason': 'Actual route differed significantly from estimate' if adjusted else 'Actual fare within acceptable range',
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsDriverRole])
+def enhanced_earnings(request):
+    driver = request.user.driver_profile
+    now = timezone.now()
+    today = now.date()
+    week_start = today - timedelta(days=7)
+    month_start = today - timedelta(days=30)
+    completed = Trip.objects.filter(driver=driver, status='completed')
+
+    def earnings(queryset):
+        return round(queryset.aggregate(total=Sum('fare_amount_etb'))['total'] or 0.0, 2)
+
+    today_trips = completed.filter(created_at__date=today)
+    week_trips = completed.filter(created_at__date__gte=week_start)
+    month_trips = completed.filter(created_at__date__gte=month_start)
+    peak_trips = completed.filter(surge_multiplier__gt=1.0)
+    by_payment = {}
+    for method, _label in Trip.PAYMENT_METHODS:
+        by_payment[method] = earnings(completed.filter(payment_method=method))
+
+    return Response({
+        'summary': {
+            'wallet_balance': round(driver.wallet_balance_etb, 2),
+            'lifetime_earnings': earnings(completed),
+            'total_trips': completed.count(),
+            'average_fare': round(completed.aggregate(avg=Avg('fare_amount_etb'))['avg'] or 0.0, 2),
+        },
+        'today': {'trips': today_trips.count(), 'earnings': earnings(today_trips)},
+        'this_week': {'trips': week_trips.count(), 'earnings': earnings(week_trips)},
+        'this_month': {'trips': month_trips.count(), 'earnings': earnings(month_trips)},
+        'by_payment_method': by_payment,
+        'bonuses': {
+            'peak_hour_earnings': earnings(peak_trips),
+            'peak_hour_trips': peak_trips.count(),
+        },
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def filtered_trip_history(request):
+    user = request.user
+    if getattr(user, 'role', None) == 'driver' and hasattr(user, 'driver_profile'):
+        trips = Trip.objects.filter(driver=user.driver_profile)
+    else:
+        trips = Trip.objects.filter(passenger=user)
+
+    filters = {}
+    start_date = request.query_params.get('start_date')
+    end_date = request.query_params.get('end_date')
+    trip_type = request.query_params.get('trip_type')
+    payment_method = request.query_params.get('payment_method')
+    trip_status = request.query_params.get('status')
+    min_fare = request.query_params.get('min_fare')
+    max_fare = request.query_params.get('max_fare')
+    if start_date:
+        trips = trips.filter(created_at__date__gte=start_date)
+    if end_date:
+        trips = trips.filter(created_at__date__lte=end_date)
+    if trip_type:
+        trips = trips.filter(trip_type=trip_type)
+    if payment_method:
+        trips = trips.filter(payment_method=payment_method)
+    if trip_status:
+        trips = trips.filter(status=trip_status)
+    if min_fare:
+        trips = trips.filter(fare_amount_etb__gte=float(min_fare))
+    if max_fare:
+        trips = trips.filter(fare_amount_etb__lte=float(max_fare))
+    trips = trips.select_related('passenger', 'driver', 'driver__user').order_by('-created_at')
+
+    filters = {
+        'start_date': start_date,
+        'end_date': end_date,
+        'trip_type': trip_type,
+        'payment_method': payment_method,
+        'status': trip_status,
+        'min_fare': min_fare,
+        'max_fare': max_fare,
+    }
+    return Response({
+        'trips': TripSerializer(trips, many=True, context={'request': request}).data,
+        'count': trips.count(),
+        'filters_applied': filters,
+    })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def trip_chat(request, trip_id):
+    trip = get_object_or_404(Trip, id=trip_id)
+    is_passenger = trip.passenger == request.user
+    is_driver = trip.driver and trip.driver.user == request.user
+    is_admin = getattr(request.user, 'role', None) == 'admin' or request.user.is_staff
+    if not (is_passenger or is_driver or is_admin):
+        return Response({'error': 'Unauthorized.'}, status=403)
+
+    if request.method == 'GET':
+        messages = trip.chat_messages.select_related('sender')
+        unread = messages.filter(read_at__isnull=True).exclude(sender=request.user)
+        unread.update(read_at=timezone.now())
+        return Response([{
+            'id': str(message.id),
+            'sender_id': str(message.sender.id),
+            'sender_name': message.sender.full_name or message.sender.username,
+            'message': message.message,
+            'is_quick_reply': message.is_quick_reply,
+            'created_at': message.created_at,
+            'read_at': message.read_at,
+        } for message in messages])
+
+    message = str(request.data.get('message', '')).strip()
+    if not message:
+        return Response({'error': 'message is required.'}, status=400)
+    chat = ChatMessage.objects.create(
+        trip=trip,
+        sender=request.user,
+        message=message,
+        is_quick_reply=bool(request.data.get('is_quick_reply', False)),
+    )
+    return Response({
+        'id': str(chat.id),
+        'sender_id': str(chat.sender.id),
+        'message': chat.message,
+        'created_at': chat.created_at,
+    }, status=201)
+

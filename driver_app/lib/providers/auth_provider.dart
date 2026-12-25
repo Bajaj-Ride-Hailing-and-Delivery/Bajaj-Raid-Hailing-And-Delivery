@@ -9,6 +9,7 @@ import 'package:driver_app/pages/auth/register_screen.dart';
 import '../methods/common_method.dart';
 import '../models/vehicleInfo.dart';
 import '../pages/auth/otp_screen.dart';
+import '../services/api_service.dart';
 
 class AuthenticationProvider extends ChangeNotifier {
   CommonMethods commonMethods = CommonMethods();
@@ -18,6 +19,8 @@ class AuthenticationProvider extends ChangeNotifier {
   bool _isGoogleSignInLoading = false;
   String? _uid;
   String? _phoneNumber;
+  Future<bool>? _backendSessionFuture;
+  String? _backendSessionError;
 
   Driver? _driverModel;
 
@@ -29,6 +32,39 @@ class AuthenticationProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isGoogleSignedIn => _isGoogleSignedIn;
   bool get isGoogleSigInLoading => _isGoogleSignInLoading;
+  String? get backendSessionError => _backendSessionError;
+
+  Future<bool> ensureBackendSession() {
+    return _backendSessionFuture ??= _exchangeBackendSession();
+  }
+
+  Future<bool> retryBackendSession() {
+    _backendSessionFuture = null;
+    _backendSessionError = null;
+    return ensureBackendSession();
+  }
+
+  Future<bool> _exchangeBackendSession() async {
+    final result = await ApiService.exchangeFirebaseSession(role: 'driver');
+    final successful = result['statusCode'] == 200;
+    _backendSessionError = successful
+        ? null
+        : (result['data']?['error']?.toString() ?? 'Could not authenticate with the backend.');
+    notifyListeners();
+    return successful;
+  }
+
+  Future<bool> _requireBackendSession(BuildContext context) async {
+    final successful = await ensureBackendSession();
+    if (!successful) {
+      commonMethods.displaySnackBar(
+        _backendSessionError ?? 'Could not authenticate with the backend.',
+        context,
+      );
+      _backendSessionFuture = null;
+    }
+    return successful;
+  }
 
   final FirebaseAuth firebaseAuth = FirebaseAuth.instance;
   final FirebaseFirestore firebaseFirestore = FirebaseFirestore.instance;
@@ -124,6 +160,11 @@ class AuthenticationProvider extends ChangeNotifier {
       if (user != null) {
         _uid = user.uid;
         notifyListeners();
+        if (!await _requireBackendSession(context)) {
+          _isLoading = false;
+          notifyListeners();
+          return;
+        }
         onSuccess();
       }
 
@@ -150,12 +191,25 @@ class AuthenticationProvider extends ChangeNotifier {
       //Save user data to Realtime Database
       DatabaseReference usersRef =
           firebaseDatabase.ref().child("drivers").child(driverModel.id);
-      await usersRef.set(driverModel.toMap()).then((value) {
+      await usersRef.set(driverModel.toMap());
+      final profileResult = await ApiService.updateDriverProfile(
+        fullName: '${driverModel.firstName} ${driverModel.secondName}'.trim(),
+        licenseNumber: driverModel.drivingLicenseNumber,
+        kebeleIdNumber: driverModel.cnicNumber,
+        vehiclePlate: driverModel.vehicleInfo.registrationPlateNumber,
+        vehicleModel: driverModel.vehicleInfo.brand,
+      );
+      if (profileResult['statusCode'] != 200) {
         stopLoading();
-        notifyListeners();
-
-        onSuccess();
-      });
+        commonMethods.displaySnackBar(
+          profileResult['data']?['error']?.toString() ??
+              'Could not save your driver details.',
+          context,
+        );
+        return;
+      }
+      stopLoading();
+      onSuccess();
 
       // Navigate to the home page or another appropriate screen
       // Navigator.push(context, MaterialPageRoute(builder: (c) => HomePage()));
@@ -382,6 +436,10 @@ class AuthenticationProvider extends ChangeNotifier {
         _uid = user.uid;
         _isGoogleSignedIn = true;
         notifyListeners();
+        if (!await _requireBackendSession(context)) {
+          stopGoogleLoading();
+          return;
+        }
         // Handle any post sign-in logic here (e.g., saving user data)
       }
       onSuccess();
@@ -441,6 +499,9 @@ class AuthenticationProvider extends ChangeNotifier {
     try {
       await firebaseAuth.signOut();
       await googleSignIn.signOut();
+      await ApiService.clearToken();
+      _backendSessionFuture = null;
+      _backendSessionError = null;
 
       _uid = null;
       _isGoogleSignedIn = false;
