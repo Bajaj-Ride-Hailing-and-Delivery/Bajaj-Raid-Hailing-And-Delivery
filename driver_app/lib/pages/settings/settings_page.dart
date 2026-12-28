@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
+import '../../services/language_settings.dart';
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -11,15 +14,15 @@ class _SettingsPageState extends State<SettingsPage> {
   bool soundAlertsEnabled = true;
   bool vibrationEnabled = true;
   bool autoAcceptBids = false;
-  String selectedLanguage = 'Amharic (አማርኛ)';
   String mapStyle = 'Normal';
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Settings / ቅንብሮች',
+        title: Text(
+          strings.settingsTitle,
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
@@ -27,7 +30,7 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _buildSectionHeader('Preferences / ምርጫዎች'),
+          _buildSectionHeader(strings.preferences),
           Card(
             elevation: 2,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -35,47 +38,28 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 ListTile(
                   leading: const Icon(Icons.language, color: Colors.indigo),
-                  title: const Text('Language / ቋንቋ'),
-                  subtitle: Text(selectedLanguage),
+                  title: Text(strings.selectLanguage),
+                  subtitle: Text(
+                    LanguageSettings.selectedLocale.languageCode == 'am'
+                        ? strings.amharicDefault
+                        : strings.englishUS,
+                  ),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () {
-                    showDialog(
-                      context: context,
-                      builder: (c) => SimpleDialog(
-                        title: const Text('Select Language / ቋንቋ ይምረጡ'),
-                        children: [
-                          SimpleDialogOption(
-                            onPressed: () {
-                              setState(() => selectedLanguage = 'Amharic (አማርኛ)');
-                              Navigator.pop(c);
-                            },
-                            child: const Text('አማርኛ (Amharic) - Default'),
-                          ),
-                          SimpleDialogOption(
-                            onPressed: () {
-                              setState(() => selectedLanguage = 'English');
-                              Navigator.pop(c);
-                            },
-                            child: const Text('English (US)'),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                  onTap: () => LanguageSettings.showPicker(context),
                 ),
                 const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.volume_up, color: Colors.indigo),
-                  title: const Text('Audio Alerts (የድምፅ ማሳወቂያ)'),
-                  subtitle: const Text('Play alert sound on new trip request'),
+                  title: Text(strings.audioAlerts),
+                  subtitle: Text(strings.playAlertSound),
                   value: soundAlertsEnabled,
                   onChanged: (val) => setState(() => soundAlertsEnabled = val),
                 ),
                 const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.vibration, color: Colors.indigo),
-                  title: const Text('Vibration (ንዝረት)'),
-                  subtitle: const Text('Vibrate phone on incoming passenger booking'),
+                  title: Text(strings.vibration),
+                  subtitle: Text(strings.vibrateIncomingBooking),
                   value: vibrationEnabled,
                   onChanged: (val) => setState(() => vibrationEnabled = val),
                 ),
@@ -83,7 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 20),
-          _buildSectionHeader('Dispatch & Navigation / ጉዞ እና ካርታ'),
+          _buildSectionHeader(strings.dispatchNavigation),
           Card(
             elevation: 2,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -91,35 +75,41 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 ListTile(
                   leading: const Icon(Icons.map, color: Colors.indigo),
-                  title: const Text('Map Theme (የካርታ ገጽታ)'),
-                  subtitle: Text(mapStyle),
+                  title: Text(strings.mapTheme),
+                  subtitle: Text(
+                    mapStyle == 'Normal'
+                        ? strings.standardMap
+                        : mapStyle == 'Night Mode (ምሽት)'
+                            ? strings.nightMode
+                            : strings.retroMap,
+                  ),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () {
                     showDialog(
                       context: context,
                       builder: (c) => SimpleDialog(
-                        title: const Text('Choose Map Style'),
+                        title: Text(strings.chooseMapStyle),
                         children: [
                           SimpleDialogOption(
                             onPressed: () {
                               setState(() => mapStyle = 'Normal');
                               Navigator.pop(c);
                             },
-                            child: const Text('Standard Normal (ቀላል)'),
+                            child: Text(strings.standardMap),
                           ),
                           SimpleDialogOption(
                             onPressed: () {
                               setState(() => mapStyle = 'Night Mode (ምሽት)');
                               Navigator.pop(c);
                             },
-                            child: const Text('Night Mode (Dark)'),
+                            child: Text(strings.nightMode),
                           ),
                           SimpleDialogOption(
                             onPressed: () {
                               setState(() => mapStyle = 'Retro (ሬትሮ)');
                               Navigator.pop(c);
                             },
-                            child: const Text('Retro Municipal Map'),
+                            child: Text(strings.retroMap),
                           ),
                         ],
                       ),
@@ -129,12 +119,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.delete_outline, color: Colors.orange),
-                  title: const Text('Clear Map Cache (መሸጎጫ አጽዳ)'),
-                  subtitle: const Text('Free up temporary routing files and memory'),
+                  title: Text(strings.clearMapCache),
+                  subtitle: Text(strings.clearMapCacheInfo),
                   onTap: () {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Cache successfully cleared!'),
+                      SnackBar(
+                        content: Text(strings.cacheCleared),
                         backgroundColor: Colors.green,
                       ),
                     );
@@ -144,22 +134,22 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 20),
-          _buildSectionHeader('About Application / ስለ ሲስተሙ'),
+          _buildSectionHeader(strings.aboutApplication),
           Card(
             elevation: 2,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             child: Column(
               children: [
-                const ListTile(
-                  leading: Icon(Icons.local_taxi, color: Colors.indigo),
-                  title: Text('Debre Markos Smart Meter Taxi'),
-                  subtitle: Text('Driver Version 1.0.0 (Release Build)'),
+                ListTile(
+                  leading: const Icon(Icons.local_taxi, color: Colors.indigo),
+                  title: const Text('Debre Markos Smart Meter Taxi'),
+                  subtitle: Text(strings.driverVersion),
                 ),
                 const Divider(height: 1),
-                const ListTile(
-                  leading: Icon(Icons.verified, color: Colors.green),
-                  title: Text('East Gojjam Transport Association'),
-                  subtitle: Text('Official Municipal Micro-Transit Deployment'),
+                ListTile(
+                  leading: const Icon(Icons.verified, color: Colors.green),
+                  title: Text(strings.eastGojjamAssociation),
+                  subtitle: Text(strings.officialMunicipalDeployment),
                 ),
               ],
             ),

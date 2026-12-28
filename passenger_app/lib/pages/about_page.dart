@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
+
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key});
 
@@ -10,10 +12,11 @@ class AboutPage extends StatefulWidget {
 class _AboutPageState extends State<AboutPage> {
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          "Developed by",
+        title: Text(
+          strings.developedBy,
           style: TextStyle(
             color: Colors.grey,
           ),
@@ -38,10 +41,10 @@ class _AboutPageState extends State<AboutPage> {
             const SizedBox(
               height: 20,
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(4.0),
               child: Text(
-                "This app is developed by GulzarSoft.",
+                strings.appDevelopedBy,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.grey,
@@ -53,10 +56,10 @@ class _AboutPageState extends State<AboutPage> {
             const SizedBox(
               height: 10,
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(8.0),
               child: Text(
-                "In case of any misuse or any report please contact admin at gulzarsoft@gmail.com",
+                strings.contactAdminForReports,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.grey,

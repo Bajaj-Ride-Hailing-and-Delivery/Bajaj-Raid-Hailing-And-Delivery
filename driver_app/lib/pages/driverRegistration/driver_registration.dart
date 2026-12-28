@@ -7,6 +7,7 @@ import 'package:driver_app/pages/driverRegistration/cninc_screen.dart';
 import 'package:driver_app/pages/driverRegistration/driving_license_screen.dart';
 import 'package:driver_app/pages/driverRegistration/selfie_screen.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import '../../l10n/app_localizations.dart';
 import 'vehicle_info_screen.dart';
 
 class DriverRegistration extends StatefulWidget {
@@ -36,13 +37,16 @@ class _DriverRegistrationState extends State<DriverRegistration> {
 
   @override
   Widget build(BuildContext context) {
-    
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'Registration',
-            style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600),
+          title: Text(
+            strings.registrationTitle,
+            style: const TextStyle(
+              color: Colors.black,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           centerTitle: true,
         ),
@@ -75,8 +79,8 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return _buildListTile(
-                          title: 'Basic info',
-                          subtitle: 'Your basic information',
+                          title: strings.basicInfoTitle,
+                          subtitle: strings.yourBasicInfo,
                           isCompleted: isBasicInfoComplete,
                           onTap: () async {
                             bool? result = await Navigator.push(
@@ -95,8 +99,8 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                         );
                       } else if (index == 1) {
                         return _buildListTile(
-                          title: 'Kebele ID (የቀበሌ መታወቂያ)',
-                          subtitle: 'Enter Kebele / National ID details and photos',
+                          title: strings.kebeleIdTitle,
+                          subtitle: strings.enterKebeleDetails,
                           isCompleted: isCnicComplete,
                           onTap: () async {
                             bool? result = await Navigator.push(
@@ -115,8 +119,8 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                         );
                       } else if (index == 2) {
                         return _buildListTile(
-                          title: 'Selfie with Kebele ID',
-                          subtitle: 'Take a selfie holding your ID',
+                          title: strings.selfieWithIdTitle,
+                          subtitle: strings.takeSelfieWithId,
                           isCompleted: isSelfieComplete,
                           onTap: () async {
                             bool? result = await Navigator.push(
@@ -135,8 +139,8 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                         );
                       } else if (index == 3) {
                         return _buildListTile(
-                          title: 'Driving License Info',
-                          subtitle: 'Enter driving license number and images',
+                          title: strings.drivingLicenseInfoTitle,
+                          subtitle: strings.enterDrivingLicenseDetails,
                           isCompleted: isDrivingLicenseInfoComplete,
                           onTap: () async {
                             bool? result = await Navigator.push(
@@ -156,8 +160,8 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                         );
                       } else {
                         return _buildListTile(
-                          title: 'Vehicle Info',
-                          subtitle: 'Enter vehicle details and images',
+                          title: strings.vehicleInfoTitle,
+                          subtitle: strings.enterVehicleDetails,
                           isCompleted: isVehicleInfoComplete,
                           onTap: () async {
                             bool? result = await Navigator.push(
@@ -197,7 +201,7 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                               );
                               CommonMethods commonMethods = CommonMethods();
                               commonMethods.displaySnackBar(
-                                  "Your account created successfully.",
+                                  strings.accountCreated,
                                   context);
                             } catch (e) {
                               print("Error while saving data: $e");
@@ -212,15 +216,17 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                     ),
                     child: registrationProvider.isLoading
                         ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text('Done',
-                            style: TextStyle(color: Colors.white)),
+                        : Text(
+                            strings.done,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 5),
-                const Padding(
-                  padding: EdgeInsets.all(8.0),
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
                   child: Text(
-                    'By tapping "Submit" you agree to our Terms and Conditions and Privacy Policy.',
+                    strings.registrationTerms,
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12),
                   ),

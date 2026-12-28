@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/pages/profileUpdation/cninc_update_screen.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../../providers/registration_provider.dart';
 
 class VehicleBaiscInfoUpdateScreen extends StatefulWidget {
@@ -18,17 +19,18 @@ class _VehicleBaiscInfoUpdateScreenState
     extends State<VehicleBaiscInfoUpdateScreen> {
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text("Vehicle Info"),
+          title: Text(strings.vehicleInfoTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text(
-                "Close",
-                style: TextStyle(color: Colors.black),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
               ),
             ),
           ],
@@ -69,7 +71,7 @@ class _VehicleBaiscInfoUpdateScreenState
                                 width: 100,
                               ),
                               const SizedBox(width: 10),
-                              const Text("Car"),
+                              Text(strings.carVehicle),
                             ],
                           ),
                           value: registrationProvider.selectedVehicle == "Car",
@@ -89,7 +91,7 @@ class _VehicleBaiscInfoUpdateScreenState
                                 width: 100,
                               ),
                               const SizedBox(width: 10),
-                              const Text("Bike"),
+                              Text(strings.bikeVehicle),
                             ],
                           ),
                           value: registrationProvider.selectedVehicle == "Bike",
@@ -109,7 +111,7 @@ class _VehicleBaiscInfoUpdateScreenState
                                 width: 100,
                               ),
                               const SizedBox(width: 10),
-                              const Text("Auto"),
+                              Text(strings.autoVehicle),
                             ],
                           ),
                           value: registrationProvider.selectedVehicle == "Auto",
@@ -140,8 +142,8 @@ class _VehicleBaiscInfoUpdateScreenState
                       children: [
                         TextFormField(
                           controller: registrationProvider.brandController,
-                          decoration: const InputDecoration(
-                            labelText: 'Brand Name',
+                          decoration: InputDecoration(
+                            labelText: strings.brandField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -151,7 +153,7 @@ class _VehicleBaiscInfoUpdateScreenState
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Brand Name is required';
+                              return strings.brandRequired;
                             }
                             return null;
                           },
@@ -161,8 +163,8 @@ class _VehicleBaiscInfoUpdateScreenState
                         const SizedBox(height: 16),
                         TextFormField(
                           controller: registrationProvider.colorController,
-                          decoration: const InputDecoration(
-                            labelText: 'Color',
+                          decoration: InputDecoration(
+                            labelText: strings.colorField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -172,7 +174,7 @@ class _VehicleBaiscInfoUpdateScreenState
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Color is required';
+                              return strings.colorRequired;
                             }
                             return null;
                           },
@@ -184,8 +186,8 @@ class _VehicleBaiscInfoUpdateScreenState
                           controller:
                               registrationProvider.productionYearController,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Production Year',
+                          decoration: InputDecoration(
+                            labelText: strings.productionYearField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -195,7 +197,7 @@ class _VehicleBaiscInfoUpdateScreenState
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Production Year is required';
+                              return strings.productionYearRequired;
                             }
                             return null;
                           },
@@ -206,8 +208,8 @@ class _VehicleBaiscInfoUpdateScreenState
                         TextFormField(
                           controller:
                               registrationProvider.numberPlateController,
-                          decoration: const InputDecoration(
-                            labelText: 'Number Plate',
+                          decoration: InputDecoration(
+                            labelText: strings.numberPlateField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -217,7 +219,7 @@ class _VehicleBaiscInfoUpdateScreenState
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Number Plate is required';
+                              return strings.numberPlateRequired;
                             }
                             return null;
                           },
@@ -243,7 +245,7 @@ class _VehicleBaiscInfoUpdateScreenState
                                   await registrationProvider
                                       .updateVehicleBasicInfo(context);
                                   commonMethods.displaySnackBar(
-                                      "Vehicle data has been updated", context);
+                                      strings.dataUpdated, context);
                                 } catch (e) {
                                   print("Error while saving data: $e");
                                 } finally {}
@@ -260,8 +262,10 @@ class _VehicleBaiscInfoUpdateScreenState
                           ? CircularProgressIndicator(
                               color: Colors.black,
                             )
-                          : const Text('Update',
-                              style: TextStyle(color: Colors.white)),
+                          : Text(
+                              strings.updateAction,
+                              style: const TextStyle(color: Colors.white),
+                            ),
                     ),
                   ),
                 ],

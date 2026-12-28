@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import '../../../l10n/app_localizations.dart';
 
 class VehicleRegistrationScreen extends StatefulWidget {
   const VehicleRegistrationScreen({super.key});
@@ -17,12 +18,13 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'Vehicle Registration Certificate',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          title: Text(
+            strings.registrationCertificateTitle,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
           centerTitle: true,
           actions: [
@@ -30,7 +32,10 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -45,7 +50,7 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                   // CNIC Front Side Upload
                   _buildImagePickerFront(
                       context,
-                      'Vehicle Certificate (Front Side)',
+                      strings.vehicleCertificateFront,
                       registrationProvider.vehicleRegistrationFrontImage,
                       () => registrationProvider
                           .pickAndCropVehicleRegistrationImages(true)),
@@ -54,7 +59,7 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                   // CNIC Back Side Upload
                   _buildImagePickerBack(
                       context,
-                      'Vehicle Certificate (Back Side)',
+                      strings.vehicleCertificateBack,
                       registrationProvider.vehicleRegistrationBackImage,
                       () => registrationProvider
                           .pickAndCropVehicleRegistrationImages(false)),
@@ -92,8 +97,10 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                             ? Colors.green
                             : Colors.grey,
                       ),
-                      child: const Text('Done',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],
@@ -107,6 +114,7 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
 
   Widget _buildImagePickerFront(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -144,9 +152,9 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),
@@ -160,6 +168,7 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
 
   Widget _buildImagePickerBack(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -193,9 +202,9 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),

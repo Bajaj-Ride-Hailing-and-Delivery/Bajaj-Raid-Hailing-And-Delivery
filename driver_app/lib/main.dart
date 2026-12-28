@@ -2,7 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
 import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -14,6 +14,7 @@ import 'package:driver_app/providers/dashboard_provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 import 'package:driver_app/providers/trips_provider.dart';
 import 'package:driver_app/services/landmark_service.dart';
+import 'package:driver_app/services/language_settings.dart';
 import 'package:driver_app/widgets/blocked_screen.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -21,12 +22,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
   await LandmarkService().loadLandmarks();
+  await LanguageSettings.load();
 
   final GoogleMapsFlutterPlatform mapsImplementation =
       GoogleMapsFlutterPlatform.instance;
   if (mapsImplementation is GoogleMapsFlutterAndroid) {
     try {
-      await mapsImplementation.initializeWithRenderer(AndroidMapRenderer.legacy);
+      await mapsImplementation
+          .initializeWithRenderer(AndroidMapRenderer.legacy);
     } catch (_) {}
   }
 
@@ -59,46 +62,51 @@ class MyApp extends StatelessWidget {
           create: (_) => TripProvider(),
         ),
       ],
-      child: MaterialApp(
-        navigatorKey: navigatorKey,
-        title: 'Debre Markos Driver',
-        debugShowCheckedModeBanner: false,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: const [
-          Locale('en'),
-          Locale('am'),
-        ],
-        theme: ThemeData(
-          useMaterial3: true,
-          scaffoldBackgroundColor: const Color(0xFF0A0A0A),
-          colorScheme: const ColorScheme.dark(
-            primary: Color(0xFFFFB300),
-            secondary: Color(0xFFE6A100),
-            surface: Color(0xFF121212),
-            onPrimary: Colors.black,
-            onSecondary: Colors.black,
-            onSurface: Colors.white,
-          ),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Color(0xFF0A0A0A),
-            foregroundColor: Color(0xFFFFB300),
-            elevation: 0,
-          ),
-          elevatedButtonTheme: ElevatedButtonThemeData(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFFB300),
-              foregroundColor: Colors.black,
-              textStyle: const TextStyle(fontWeight: FontWeight.bold),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: ValueListenableBuilder<Locale?>(
+        valueListenable: LanguageSettings.locale,
+        builder: (context, locale, _) => MaterialApp(
+          navigatorKey: navigatorKey,
+          locale: locale,
+          title: 'Debre Markos Driver',
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [
+            Locale('en'),
+            Locale('am'),
+          ],
+          theme: ThemeData(
+            useMaterial3: true,
+            scaffoldBackgroundColor: const Color(0xFF0A0A0A),
+            colorScheme: const ColorScheme.dark(
+              primary: Color(0xFFFFB300),
+              secondary: Color(0xFFE6A100),
+              surface: Color(0xFF121212),
+              onPrimary: Colors.black,
+              onSecondary: Colors.black,
+              onSurface: Colors.white,
+            ),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Color(0xFF0A0A0A),
+              foregroundColor: Color(0xFFFFB300),
+              elevation: 0,
+            ),
+            elevatedButtonTheme: ElevatedButtonThemeData(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFB300),
+                foregroundColor: Colors.black,
+                textStyle: const TextStyle(fontWeight: FontWeight.bold),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
             ),
           ),
+          home: const AuthCheck(),
         ),
-        home: const AuthCheck(),
       ),
     );
   }
@@ -162,7 +170,8 @@ class AuthCheck extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(snapshot.error.toString(), textAlign: TextAlign.center),
+                        Text(snapshot.error.toString(),
+                            textAlign: TextAlign.center),
                         const SizedBox(height: 16),
                         ElevatedButton(
                           onPressed: () async {

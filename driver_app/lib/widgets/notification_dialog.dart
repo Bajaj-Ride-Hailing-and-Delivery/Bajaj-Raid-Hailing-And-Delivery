@@ -1,40 +1,83 @@
 import 'dart:async';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
+
 import 'package:flutter/material.dart';
 
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../global/global.dart';
-import '../methods/common_method.dart';
+import '../l10n/app_localizations.dart';
 import '../models/trip_details.dart';
-import '../pages/newTrip/new_trip_page.dart';
+import '../services/api_service.dart';
 import '../services/landmark_service.dart';
-import 'loading_dialog.dart';
 
 class NotificationDialog extends StatefulWidget {
+  static final Set<String> _activeTripRequestIds = {};
+
   final TripDetails? tripDetailsInfo;
   final String? fareAmount;
   final String? bidAmount;
 
-  NotificationDialog({
+  const NotificationDialog({
     super.key,
     this.tripDetailsInfo,
     this.fareAmount,
     this.bidAmount,
   });
 
+  static bool claimTripRequest(String tripId) {
+    return tripId.isNotEmpty && _activeTripRequestIds.add(tripId);
+  }
+
+  static void releaseTripRequest(String tripId) {
+    _activeTripRequestIds.remove(tripId);
+  }
+
   @override
   State<NotificationDialog> createState() => _NotificationDialogState();
 }
 
 class _NotificationDialogState extends State<NotificationDialog> {
-  String tripRequestStatus = "";
-  CommonMethods cMethods = CommonMethods();
-  late Timer timer;
+  Timer? timer;
+  bool _isAccepting = false;
+  String? _errorMessage;
+
+  void _startTimeoutTimer() {
+    timer?.cancel();
+    timer = Timer(const Duration(seconds: 40), () {
+      _stopAlertSound();
+      if (mounted) Navigator.of(context).pop(false);
+    });
+  }
+
+  Future<void> _stopAlertSound() async {
+    try {
+      await audioPlayer.stop();
+    } on Exception catch (error, stackTrace) {
+      debugPrint('Could not stop trip request alert: $error\n$stackTrace');
+    }
+  }
+
+  String _localizedPaymentMethod(String? value, AppLocalizations l10n) {
+    switch (value?.toLowerCase()) {
+      case 'cash':
+        return l10n.cash;
+      case 'telebirr':
+        return l10n.telebirr;
+      case 'cbe_birr':
+        return l10n.cbeBirr;
+      case 'wallet':
+        return l10n.wallet;
+      case null:
+      case '':
+        return l10n.cash;
+      default:
+        return value!;
+    }
+  }
 
   String _getResolvedAddress(String? rawAddress, LatLng? latLng) {
     if (latLng != null) {
-      final match = LandmarkService().findNearestLandmark(latLng.latitude, latLng.longitude);
+      final match = LandmarkService()
+          .findNearestLandmark(latLng.latitude, latLng.longitude);
       if (match != null) {
         if (rawAddress == null ||
             rawAddress == "Unknown" ||
@@ -48,144 +91,65 @@ class _NotificationDialogState extends State<NotificationDialog> {
     return rawAddress ?? "Debre Markos";
   }
 
-  void _resetDriverToWaiting() {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        FirebaseDatabase.instance
-            .ref()
-            .child("drivers")
-            .child(user.uid)
-            .child("newTripStatus")
-            .set("waiting");
-      }
-    } catch (_) {}
-  }
-
-  cancelNotificationDialogAfter20Sec() {
-    const oneTickPerSecond = Duration(seconds: 1);
-
-    timer = Timer.periodic(oneTickPerSecond, (timer) {
-      driverTripRequestTimeout = driverTripRequestTimeout - 1;
-
-      if (tripRequestStatus == "accepted") {
-        timer.cancel();
-        driverTripRequestTimeout = 40;
-        return;
-      }
-
-      if (driverTripRequestTimeout == 0) {
-        timer.cancel();
-        driverTripRequestTimeout = 40;
-        audioPlayer.stop();
-        _resetDriverToWaiting();
-
-        if (mounted) {
-          Navigator.pop(context);
-        }
-      }
-    });
-  }
-
-  StreamSubscription<DatabaseEvent>? tripCancelledSubscription;
-
   @override
   void initState() {
     super.initState();
-    cancelNotificationDialogAfter20Sec();
-    try {
-      tripCancelledSubscription = FirebaseDatabase.instance
-          .ref()
-          .child("drivers")
-          .child(FirebaseAuth.instance.currentUser!.uid)
-          .child("newTripStatus")
-          .onValue
-          .listen((event) {
-        if (event.snapshot.value != null) {
-          String val = event.snapshot.value.toString();
-          if (val == "cancelled" || val == "timeout") {
-            timer.cancel();
-            audioPlayer.stop();
-            tripCancelledSubscription?.cancel();
-            _resetDriverToWaiting();
-            if (mounted) {
-              Navigator.pop(context);
-            }
-          }
-        }
-      });
-    } catch (_) {}
+    _startTimeoutTimer();
   }
 
   @override
   void dispose() {
-    timer.cancel(); // Cancel timer when widget is disposed
-    tripCancelledSubscription?.cancel();
-    try {
-      audioPlayer.stop();
-    } catch (_) {}
-    if (tripRequestStatus != "accepted") {
-      _resetDriverToWaiting();
-    }
+    timer?.cancel();
+    unawaited(_stopAlertSound());
     super.dispose();
   }
 
-  checkAvailabilityOfTripRequest(BuildContext context) async {
-    showDialog(
-      barrierDismissible: false,
-      context: context,
-      builder: (BuildContext context) => const LoadingDialog(
-        messageText: 'Please wait...',
-      ),
-    );
+  Future<void> _acceptTrip() async {
+    if (_isAccepting) return;
+    final tripId = widget.tripDetailsInfo?.tripID;
+    if (tripId == null) {
+      setState(() {
+        _errorMessage = AppLocalizations.of(context)!.tripIdMissing;
+      });
+      return;
+    }
 
-    DatabaseReference driverTripStatusRef = FirebaseDatabase.instance
-        .ref()
-        .child("drivers")
-        .child(FirebaseAuth.instance.currentUser!.uid)
-        .child("newTripStatus");
-
-    await driverTripStatusRef.once().then((snap) async {
-      if (mounted) {
-        Navigator.pop(context); // Close loading dialog
-        Navigator.pop(context); // Close notification dialog
-      }
-
-      String newTripStatusValue = snap.snapshot.value?.toString() ?? "";
-
-      if (newTripStatusValue == widget.tripDetailsInfo?.tripID) {
-        driverTripStatusRef.set("accepted");
-
-        // Disable homepage location updates
-        cMethods.turnOffLocationUpdatesForHomePage();
-
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (c) =>
-                NewTripPage(newTripDetailsInfo: widget.tripDetailsInfo),
-          ),
-        );
-      } else {
-        _resetDriverToWaiting();
-        String message = newTripStatusValue == "cancelled"
-            ? "Trip Request has been Cancelled by user."
-            : newTripStatusValue == "timeout"
-                ? "Trip Request timed out."
-                : "Trip Request removed. Not Found.";
-        cMethods.displaySnackBar(message, context);
-      }
+    timer?.cancel();
+    setState(() {
+      _isAccepting = true;
+      _errorMessage = null;
     });
+
+    final response = await ApiService.acceptTrip(tripId);
+    if (!mounted) return;
+    if (response['statusCode'] != 200) {
+      final l10n = AppLocalizations.of(context)!;
+      final data = response['data'];
+      final message = data is Map
+          ? data['error']?.toString() ?? l10n.tripUnavailable
+          : l10n.tripUnavailable;
+      setState(() {
+        _isAccepting = false;
+        _errorMessage = message;
+      });
+      _startTimeoutTimer();
+      return;
+    }
+
+    timer?.cancel();
+    unawaited(_stopAlertSound());
+    Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    // Null safety and string handling
+    final l10n = AppLocalizations.of(context)!;
     final String fareAmount = widget.fareAmount ?? "N/A";
-    final String bidAmount =
-        widget.bidAmount == "null" || widget.bidAmount == null
-            ? "No Bid"
-            : "ETB ${widget.bidAmount}";
+    final String bidAmount = widget.bidAmount == "null" ||
+            widget.bidAmount == null ||
+            widget.bidAmount!.trim().isEmpty
+        ? l10n.noBid
+        : "ETB ${widget.bidAmount}";
 
     return Dialog(
       shape: RoundedRectangleBorder(
@@ -221,8 +185,8 @@ class _NotificationDialogState extends State<NotificationDialog> {
               ),
               child: Text(
                 (widget.tripDetailsInfo?.serviceType == "delivery")
-                    ? "📦 DELIVERY REQUEST (ዕቃ ማድረስ)"
-                    : "🛺 PASSENGER RIDE (ሰው ማጓጓዣ)",
+                    ? "📦 ${l10n.deliveryRequest}"
+                    : "🛺 ${l10n.passengerRide}",
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
@@ -233,7 +197,8 @@ class _NotificationDialogState extends State<NotificationDialog> {
 
             if (widget.tripDetailsInfo?.serviceType == "delivery")
               Padding(
-                padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 10.0),
+                padding:
+                    const EdgeInsets.only(left: 16.0, right: 16.0, top: 10.0),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
@@ -248,7 +213,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       if (widget.tripDetailsInfo?.packageNote != null &&
                           widget.tripDetailsInfo!.packageNote!.isNotEmpty)
                         Text(
-                          "📦 Item: ${widget.tripDetailsInfo!.packageNote}",
+                          "📦 ${l10n.item}: ${widget.tripDetailsInfo!.packageNote}",
                           style: TextStyle(
                               color: Colors.orange.shade900,
                               fontWeight: FontWeight.bold,
@@ -257,10 +222,9 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       if (widget.tripDetailsInfo?.recipientPhone != null &&
                           widget.tripDetailsInfo!.recipientPhone!.isNotEmpty)
                         Text(
-                          "📞 Recipient: ${widget.tripDetailsInfo!.recipientPhone}",
+                          "📞 ${l10n.recipient}: ${widget.tripDetailsInfo!.recipientPhone}",
                           style: TextStyle(
-                              color: Colors.grey.shade800,
-                              fontSize: 12),
+                              color: Colors.grey.shade800, fontSize: 12),
                         ),
                     ],
                   ),
@@ -285,11 +249,15 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       const SizedBox(width: 18),
                       Expanded(
                         child: Text(
-                          _getResolvedAddress(widget.tripDetailsInfo?.pickupAddress, widget.tripDetailsInfo?.pickUpLatLng),
+                          _getResolvedAddress(
+                              widget.tripDetailsInfo?.pickupAddress,
+                              widget.tripDetailsInfo?.pickUpLatLng),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 2,
                           style: const TextStyle(
-                              color: Colors.black, fontSize: 16, fontWeight: FontWeight.bold),
+                              color: Colors.black,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -303,11 +271,15 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       const SizedBox(width: 18),
                       Expanded(
                         child: Text(
-                          _getResolvedAddress(widget.tripDetailsInfo?.dropOffAddress, widget.tripDetailsInfo?.dropOffLatLng),
+                          _getResolvedAddress(
+                              widget.tripDetailsInfo?.dropOffAddress,
+                              widget.tripDetailsInfo?.dropOffLatLng),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 2,
                           style: const TextStyle(
-                              color: Colors.black, fontSize: 16, fontWeight: FontWeight.bold),
+                              color: Colors.black,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -324,14 +296,29 @@ class _NotificationDialogState extends State<NotificationDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    "Actual Fare Amount: ETB $fareAmount",
+                    "${l10n.estimatedFare}: ETB $fareAmount",
                     style: const TextStyle(fontSize: 16),
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    "Bidded Amount: $bidAmount",
+                    "${l10n.bidAmount}: $bidAmount",
                     style: const TextStyle(fontSize: 16),
                   ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${l10n.paymentMethod}: ${_localizedPaymentMethod(widget.tripDetailsInfo?.paymentMethod, l10n)}',
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                  if (_errorMessage != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _errorMessage!,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -348,35 +335,50 @@ class _NotificationDialogState extends State<NotificationDialog> {
                 children: [
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: () {
-                        audioPlayer.stop();
-                        _resetDriverToWaiting();
-                        Navigator.pop(context);
-                      },
+                      onPressed: _isAccepting
+                          ? null
+                          : () {
+                              timer?.cancel();
+                              unawaited(_stopAlertSound());
+                              Navigator.of(context).pop(false);
+                            },
                       style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.pink),
-                      child: const Text(
-                        "DECLINE",
-                        style: TextStyle(color: Colors.white),
+                      child: Text(
+                        l10n.decline,
+                        style: const TextStyle(color: Colors.white),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: () async {
-                        audioPlayer.stop();
-                        setState(() {
-                          tripRequestStatus = "accepted";
-                        });
-                        await checkAvailabilityOfTripRequest(context);
-                      },
+                      onPressed: _isAccepting ? null : _acceptTrip,
                       style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.green),
-                      child: const Text(
-                        "ACCEPT",
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: _isAccepting
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  l10n.pleaseWait,
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              l10n.accept,
+                              style: const TextStyle(color: Colors.white),
+                            ),
                     ),
                   ),
                 ],

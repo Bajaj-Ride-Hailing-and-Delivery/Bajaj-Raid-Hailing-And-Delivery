@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:passenger_app/appInfo/app_info.dart';
 import 'package:passenger_app/global/global_var.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 import 'package:passenger_app/main.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import 'package:passenger_app/models/prediction_model.dart';
@@ -24,6 +25,7 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
   String selectedCategory = "Nearest";
 
   Widget _buildCategoryChip(String label, String categoryKey, IconData icon) {
+    final strings = AppLocalizations.of(context)!;
     final bool isSelected = selectedCategory == categoryKey;
     return GestureDetector(
       onTap: () {
@@ -39,12 +41,12 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
             dropOffPredictionsPlacesList = nearestMatches.map((m) {
               final l = m.landmark;
               final distStr = m.distanceMeters < 1000
-                  ? "${m.distanceMeters.round()}m away"
-                  : "${(m.distanceMeters / 1000).toStringAsFixed(1)}km away";
+                  ? "${m.distanceMeters.round()}m"
+                  : "${(m.distanceMeters / 1000).toStringAsFixed(1)}km";
               return PredictionModel(
                 place_id: l.id,
                 main_text: l.nameAm.isNotEmpty ? "${l.nameAm} (${l.name})" : l.name,
-                secondary_text: "$distStr • ${l.type} • ${l.kebele}",
+                secondary_text: "$distStr ${strings.away} • ${l.type} • ${l.kebele}",
               );
             }).toList();
           } else if (categoryKey == "All") {
@@ -100,7 +102,7 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
     );
   }
 
-  Widget _buildCategoryChipsBar() {
+  Widget _buildCategoryChipsBar(AppLocalizations strings) {
     return Container(
       height: 48,
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -108,16 +110,16 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
-          _buildCategoryChip("📍 Nearest to Me (በአቅራቢያ)", "Nearest", Icons.near_me),
-          _buildCategoryChip("🛺 Bajaj Stands (12)", "Transport", Icons.local_taxi),
-          _buildCategoryChip("All Places (158)", "All", Icons.place),
-          _buildCategoryChip("🏥 Health (36)", "Health", Icons.local_hospital),
-          _buildCategoryChip("🛍️ Markets & Hotels (32)", "Market", Icons.storefront),
-          _buildCategoryChip("🏡 Sefers (24)", "Residential", Icons.home),
-          _buildCategoryChip("🎓 Schools & DMU (11)", "Education", Icons.school),
-          _buildCategoryChip("⛪ Churches & Mosques (13)", "Religious", Icons.account_balance),
-          _buildCategoryChip("🏛️ Government (12)", "Government", Icons.business),
-          _buildCategoryChip("⭐ Monuments (10)", "Landmark", Icons.star),
+          _buildCategoryChip(strings.nearestToMe, "Nearest", Icons.near_me),
+          _buildCategoryChip(strings.bajajStands, "Transport", Icons.local_taxi),
+          _buildCategoryChip(strings.allPlaces, "All", Icons.place),
+          _buildCategoryChip(strings.healthPlaces, "Health", Icons.local_hospital),
+          _buildCategoryChip(strings.marketsHotels, "Market", Icons.storefront),
+          _buildCategoryChip(strings.residentialAreas, "Residential", Icons.home),
+          _buildCategoryChip(strings.schoolsUniversity, "Education", Icons.school),
+          _buildCategoryChip(strings.religiousPlaces, "Religious", Icons.account_balance),
+          _buildCategoryChip(strings.governmentOffices, "Government", Icons.business),
+          _buildCategoryChip(strings.monuments, "Landmark", Icons.star),
         ],
       ),
     );
@@ -132,6 +134,7 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
   void loadDebreMarkosLandmarks() async {
     await LandmarkService().loadLandmarks();
     if (mounted) {
+      final strings = AppLocalizations.of(context)!;
       final pickUpLoc = Provider.of<AppInfoClass>(context, listen: false).pickUpLocation;
       final userLat = pickUpLoc?.latitudePosition ?? 10.3357;
       final userLng = pickUpLoc?.longitudePosition ?? 37.7285;
@@ -140,8 +143,8 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
         dropOffPredictionsPlacesList = nearestMatches.map((m) {
           final l = m.landmark;
           final distStr = m.distanceMeters < 1000
-              ? "${m.distanceMeters.round()}m away"
-              : "${(m.distanceMeters / 1000).toStringAsFixed(1)}km away";
+              ? "${m.distanceMeters.round()}m ${strings.away}"
+              : "${(m.distanceMeters / 1000).toStringAsFixed(1)}km ${strings.away}";
           return PredictionModel(
             place_id: l.id,
             main_text: l.nameAm.isNotEmpty ? "${l.nameAm} (${l.name})" : l.name,
@@ -153,6 +156,7 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
   }
 
   searchLocation(String locationName) async {
+    final strings = AppLocalizations.of(context)!;
     final query = locationName.trim();
     final pickUpLoc = Provider.of<AppInfoClass>(context, listen: false).pickUpLocation;
     final userLat = pickUpLoc?.latitudePosition ?? 10.3357;
@@ -205,6 +209,7 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     String userAddress = Provider.of<AppInfoClass>(context)
             .pickUpLocation
             ?.humanReadableAddress ??
@@ -255,9 +260,9 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
                                 color: Colors.black,
                               ),
                             ),
-                            const Center(
+                            Center(
                               child: Text(
-                                "Set Dropoff Location",
+                                strings.setDropoffLocation,
                                 style: TextStyle(
                                     fontSize: 18, fontWeight: FontWeight.bold),
                               ),
@@ -287,8 +292,8 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
                                   padding: const EdgeInsets.all(3),
                                   child: TextField(
                                     controller: pickUpTextEditingController,
-                                    decoration: const InputDecoration(
-                                      hintText: "Pickup Address",
+                                    decoration: InputDecoration(
+                                      hintText: strings.pickupAddress,
                                       fillColor: Colors.white60,
                                       filled: true,
                                       border: InputBorder.none,
@@ -328,8 +333,8 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
                                     onChanged: (value) {
                                       searchLocation(value);
                                     },
-                                    decoration: const InputDecoration(
-                                      hintText: "Destination Address",
+                                    decoration: InputDecoration(
+                                      hintText: strings.destinationAddress,
                                       fillColor: Colors.white60,
                                       filled: true,
                                       border: InputBorder.none,
@@ -348,7 +353,7 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
                   ),
                 ),
               ),
-              _buildCategoryChipsBar(),
+              _buildCategoryChipsBar(strings),
               //diplay the prediction results
               (dropOffPredictionsPlacesList.isNotEmpty)
                   ? Padding(

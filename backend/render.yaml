@@ -6,7 +6,7 @@ envVarGroups:
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_ALLOWED_HOSTS
-        value: bajaj-backend.onrender.com
+        value: bajaj-raid-hailing-and-delivery.onrender.com
       - key: WEB_CONCURRENCY
         value: "2"
       - key: PYTHON_VERSION

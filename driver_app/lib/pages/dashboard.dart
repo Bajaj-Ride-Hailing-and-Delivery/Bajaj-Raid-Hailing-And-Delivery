@@ -4,6 +4,7 @@ import 'package:driver_app/pages/earnings/earning_page.dart';
 import 'package:driver_app/pages/home/home_page.dart';
 import 'package:driver_app/pages/profile/profile_page.dart';
 import 'package:driver_app/pages/trips/trips_page.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
 import '../providers/dashboard_provider.dart';
 
 class Dashboard extends StatefulWidget {
@@ -32,6 +33,7 @@ class _DashboardState extends State<Dashboard>
   @override
   Widget build(BuildContext context) {
     final dashboardProvider = Provider.of<DashboardProvider>(context);
+    final strings = AppLocalizations.of(context)!;
 
     return SafeArea(
       child: Scaffold(
@@ -46,13 +48,13 @@ class _DashboardState extends State<Dashboard>
           ],
         ),
         bottomNavigationBar: BottomNavigationBar(
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
+          items: [
+            BottomNavigationBarItem(icon: const Icon(Icons.home), label: strings.homeTab),
             BottomNavigationBarItem(
-                icon: Icon(Icons.credit_card), label: "Earnings"),
+                icon: const Icon(Icons.credit_card), label: strings.earnings),
             BottomNavigationBarItem(
-                icon: Icon(Icons.account_tree), label: "Trips"),
-            BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
+                icon: const Icon(Icons.account_tree), label: strings.tripsTab),
+            BottomNavigationBarItem(icon: const Icon(Icons.person), label: strings.profileTab),
           ],
           currentIndex: dashboardProvider.selectedIndex,
           unselectedItemColor: Colors.grey,

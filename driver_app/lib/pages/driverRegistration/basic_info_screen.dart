@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/auth_provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import '../../l10n/app_localizations.dart';
 
 class BasicInfoScreen extends StatefulWidget {
   const BasicInfoScreen({super.key});
@@ -26,19 +27,24 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
 
   @override
   Widget build(BuildContext context) {
-
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title:
-              const Text('Basic info', style: TextStyle(color: Colors.black)),
+          title: Text(
+            strings.basicInfoTitle,
+            style: const TextStyle(color: Colors.black),
+          ),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -91,8 +97,10 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                               registrationProvider
                                   .pickProfileImageFromGallary();
                             },
-                            label: const Text('Add a profilePhoto*',
-                                style: TextStyle(color: Colors.black87)),
+                            label: Text(
+                              strings.addProfilePhoto,
+                              style: const TextStyle(color: Colors.black87),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 20),
@@ -120,8 +128,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           TextFormField(
                             controller:
                                 registrationProvider.firstNameController,
-                            decoration: const InputDecoration(
-                              labelText: 'First Name',
+                            decoration: InputDecoration(
+                              labelText: strings.firstNameField,
                               border: OutlineInputBorder(
                                 borderRadius:
                                     BorderRadius.all(Radius.circular(15)),
@@ -129,7 +137,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                             ),
                             validator: (value) {
                               if (value == null || value.isEmpty) {
-                                return 'First name is required';
+                                return strings.firstNameRequired;
                               }
                               return null;
                             },
@@ -139,8 +147,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: registrationProvider.lastNameController,
-                            decoration: const InputDecoration(
-                              labelText: 'Last Name',
+                            decoration: InputDecoration(
+                              labelText: strings.lastNameField,
                               border: OutlineInputBorder(
                                 borderRadius:
                                     BorderRadius.all(Radius.circular(15)),
@@ -148,7 +156,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                             ),
                             validator: (value) {
                               if (value == null || value.isEmpty) {
-                                return 'Last name is required';
+                                return strings.lastNameRequired;
                               }
                               return null;
                             },
@@ -158,8 +166,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: registrationProvider.emailController,
-                            decoration: const InputDecoration(
-                              labelText: 'Email',
+                            decoration: InputDecoration(
+                              labelText: strings.emailField,
                               border: OutlineInputBorder(
                                 borderRadius:
                                     BorderRadius.all(Radius.circular(15)),
@@ -169,7 +177,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                               if (value == null ||
                                   value.isEmpty ||
                                   !value.contains('@gmail.com')) {
-                                return 'Valid email address is required';
+                                return strings.validEmailRequired;
                               }
                               return null;
                             },
@@ -179,8 +187,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: registrationProvider.addressController,
-                            decoration: const InputDecoration(
-                              labelText: 'Address',
+                            decoration: InputDecoration(
+                              labelText: strings.addressField,
                               border: OutlineInputBorder(
                                 borderRadius:
                                     BorderRadius.all(Radius.circular(15)),
@@ -190,7 +198,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                               if (value == null ||
                                   value.isEmpty ||
                                   value.length < 10) {
-                                return 'Valid address address is required';
+                                return strings.validAddressRequired;
                               }
                               return null;
                             },
@@ -200,8 +208,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: registrationProvider.phoneController,
-                            decoration: const InputDecoration(
-                              labelText: 'Phone Number',
+                            decoration: InputDecoration(
+                              labelText: strings.phoneNumberField,
                               border: OutlineInputBorder(
                                 borderRadius:
                                     BorderRadius.all(Radius.circular(15)),
@@ -211,7 +219,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                               if (value == null ||
                                   value.isEmpty ||
                                   value.length < 13) {
-                                return 'Phone number is not valid';
+                                return strings.phoneNumberInvalid;
                               }
                               return null;
                             },
@@ -221,8 +229,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: registrationProvider.dobController,
-                            decoration: const InputDecoration(
-                              labelText: 'Date Of Birth',
+                            decoration: InputDecoration(
+                              labelText: strings.dateOfBirthField,
                               border: OutlineInputBorder(
                                 borderRadius:
                                     BorderRadius.all(Radius.circular(15)),
@@ -268,8 +276,10 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                             ? Colors.green
                             : Colors.grey,
                       ),
-                      child: const Text('Done',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],

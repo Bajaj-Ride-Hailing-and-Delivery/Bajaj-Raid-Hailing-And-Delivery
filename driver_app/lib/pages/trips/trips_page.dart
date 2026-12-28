@@ -27,6 +27,13 @@ class _TripsPageState extends State<TripsPage> {
       backgroundColor: Colors.indigo,
       body: tripProvider.isLoading
           ? const Center(child: CircularProgressIndicator(color: Colors.white,))
+          : tripProvider.errorMessage != null
+              ? Center(
+                  child: Text(
+                    tripProvider.errorMessage!,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                )
           : Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

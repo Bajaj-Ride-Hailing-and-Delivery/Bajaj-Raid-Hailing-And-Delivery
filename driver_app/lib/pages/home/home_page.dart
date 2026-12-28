@@ -11,8 +11,12 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:driver_app/global/global.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import 'package:driver_app/models/trip_details.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
+import 'package:driver_app/widgets/notification_dialog.dart';
 
 import '../../methods/map_theme_methods.dart';
+import '../newTrip/new_trip_page.dart';
 import '../../pushNotifications/push_notification.dart';
 import '../../helpers/map_tile_provider.dart';
 import '../../services/api_service.dart';
@@ -33,6 +37,10 @@ class _HomePageState extends State<HomePage> {
   GoogleMapController? controllerGoogleMap;
   Position? currentPositionOfDriver;
   Timer? _heartbeatTimer;
+  Timer? _tripFeedTimer;
+  bool _isCheckingTripFeed = false;
+  bool _isShowingTripRequest = false;
+  final Map<String, DateTime> _recentTripPrompts = {};
   final fmap.MapController osmMapController = fmap.MapController();
 
   List<fmap.Marker> _getOsmMarkers() {
@@ -65,16 +73,18 @@ class _HomePageState extends State<HomePage> {
       ),
     ];
   }
+
   Color colorToShow = Colors.green;
   String titleToShow = "GO ONLINE NOW";
   bool isDriverAvailable = false;
-  DatabaseReference? newTripRequestReference;
   MapThemeMethods themeMethods = MapThemeMethods();
   Set<Marker> markersSet = <Marker>{};
   Set<Circle> circlesSet = <Circle>{};
-  final DebreMarkosTileProvider _debreMarkosTileProvider = DebreMarkosTileProvider();
+  final DebreMarkosTileProvider _debreMarkosTileProvider =
+      DebreMarkosTileProvider();
   BitmapDescriptor? driverCarIcon;
-  MapType currentMapType = MapType.none; // Defaults to high-resolution Debre Markos street tiles
+  MapType currentMapType =
+      MapType.none; // Defaults to high-resolution Debre Markos street tiles
 
   makeDriverLocationIcon() {
     if (driverCarIcon == null) {
@@ -132,7 +142,8 @@ class _HomePageState extends State<HomePage> {
           driverMarker,
         };
         circlesSet = {
-          ...circlesSet.where((c) => c.circleId.value != "driverLocationCircle"),
+          ...circlesSet
+              .where((c) => c.circleId.value != "driverLocationCircle"),
           driverLocationCircle,
         };
       });
@@ -228,6 +239,25 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {}
   }
 
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      final position = currentPositionOfDriver;
+      if (position == null || !isDriverAvailable) return;
+      ApiService.sendHeartbeat(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        isOnline: true,
+      ).then((result) {
+        if (result['statusCode'] != 200) {
+          debugPrint('Driver heartbeat failed: ${result['data']}');
+        }
+      }).catchError((Object error) {
+        debugPrint('Driver heartbeat failed: $error');
+      });
+    });
+  }
+
   goOnlineNow() {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -260,7 +290,7 @@ class _HomePageState extends State<HomePage> {
         "longitude": currentPositionOfDriver!.longitude,
         "timestamp": DateTime.now().millisecondsSinceEpoch,
       });
-      
+
       // Set driver status to online
       FirebaseDatabase.instance
           .ref()
@@ -272,54 +302,91 @@ class _HomePageState extends State<HomePage> {
       print('Error setting driver location: $e');
     }
 
-    void _startHeartbeat() {
-      _heartbeatTimer?.cancel();
-      _heartbeatTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-        final position = currentPositionOfDriver;
-        if (position == null || !isDriverAvailable) return;
-        ApiService.sendHeartbeat(
-          latitude: position.latitude,
-          longitude: position.longitude,
-          isOnline: true,
-        ).then((result) {
-          if (result['statusCode'] != 200) {
-            debugPrint('Driver heartbeat failed: ${result['data']}');
-          }
-        }).catchError((Object error) {
-          debugPrint('Driver heartbeat failed: $error');
-        });
-      });
+    _tripFeedTimer?.cancel();
+    _checkAvailableTrips();
+    _tripFeedTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkAvailableTrips(),
+    );
+  }
+
+  Future<void> _checkAvailableTrips() async {
+    if (!isDriverAvailable || _isCheckingTripFeed || _isShowingTripRequest) {
+      return;
     }
-
-    newTripRequestReference = FirebaseDatabase.instance
-        .ref()
-        .child("drivers")
-        .child(user.uid)
-        .child("newTripStatus");
-    newTripRequestReference?.set("waiting");
-
-    String? activeNotifiedTripId;
-    newTripRequestReference?.onValue.listen((event) {
-      if (event.snapshot.value != null) {
-        String newStatus = event.snapshot.value.toString();
-        if (newStatus != "waiting" &&
-            newStatus != "cancelled" &&
-            newStatus != "timeout" &&
-            newStatus != "ended" &&
-            newStatus != "accepted" &&
-            newStatus.isNotEmpty) {
-          if (activeNotifiedTripId != newStatus) {
-            activeNotifiedTripId = newStatus;
-            PushNotificationSystem().retrieveTripRequestInfo(newStatus, context);
-          }
-        } else if (newStatus == "waiting" ||
-            newStatus == "ended" ||
-            newStatus == "timeout" ||
-            newStatus == "cancelled") {
-          activeNotifiedTripId = null;
+    _isCheckingTripFeed = true;
+    try {
+      final now = DateTime.now();
+      _recentTripPrompts.removeWhere(
+        (_, shownAt) => now.difference(shownAt) >= const Duration(seconds: 30),
+      );
+      final result = await ApiService.getAvailableTrips();
+      final data = result['data'];
+      if (result['statusCode'] != 200 || data is! List || data.isEmpty) {
+        if (result['statusCode'] != 200) {
+          debugPrint('Available trip feed failed: $data');
         }
+        return;
       }
-    });
+      Map<String, dynamic>? tripData;
+      TripDetails? trip;
+      String? tripId;
+      for (final item in data) {
+        if (item is! Map<String, dynamic>) continue;
+        final candidate = TripDetails.fromApi(item);
+        final candidateId = candidate.tripID;
+        if (candidateId == null ||
+            _recentTripPrompts.containsKey(candidateId)) {
+          continue;
+        }
+        tripData = item;
+        trip = candidate;
+        tripId = candidateId;
+        break;
+      }
+      final selectedTripData = tripData;
+      final selectedTrip = trip;
+      final selectedTripId = tripId;
+      if (selectedTripData == null ||
+          selectedTrip == null ||
+          selectedTripId == null ||
+          !mounted) {
+        return;
+      }
+      if (!NotificationDialog.claimTripRequest(selectedTripId)) return;
+
+      _isShowingTripRequest = true;
+      try {
+        final accepted = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => NotificationDialog(
+            tripDetailsInfo: selectedTrip,
+            fareAmount: (selectedTripData['fare_estimate_etb'] ?? 0).toString(),
+            bidAmount: selectedTripData['bid_amount_etb']?.toString(),
+          ),
+        );
+        _recentTripPrompts[selectedTripId] = DateTime.now();
+        if (accepted == true && mounted) {
+          positionStreamHomePage?.pause();
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => NewTripPage(newTripDetailsInfo: selectedTrip),
+            ),
+          );
+          if (mounted && isDriverAvailable) {
+            positionStreamHomePage?.resume();
+          }
+        }
+      } finally {
+        NotificationDialog.releaseTripRequest(selectedTripId);
+      }
+    } catch (error) {
+      debugPrint('Available trip dispatch failed: $error');
+    } finally {
+      _isCheckingTripFeed = false;
+      _isShowingTripRequest = false;
+    }
   }
 
   setAndGetLocationUpdates() {
@@ -331,7 +398,8 @@ class _HomePageState extends State<HomePage> {
     ).listen((Position position) {
       currentPositionOfDriver = position;
 
-      if (isDriverAvailable == true && FirebaseAuth.instance.currentUser != null) {
+      if (isDriverAvailable == true &&
+          FirebaseAuth.instance.currentUser != null) {
         String uid = FirebaseAuth.instance.currentUser!.uid;
         try {
           FirebaseDatabase.instance
@@ -368,6 +436,8 @@ class _HomePageState extends State<HomePage> {
   goOfflineNow() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _tripFeedTimer?.cancel();
+    _tripFeedTimer = null;
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       try {
@@ -382,25 +452,10 @@ class _HomePageState extends State<HomePage> {
             .child(user.uid)
             .child("status")
             .set("offline");
-        FirebaseDatabase.instance
-            .ref()
-            .child("drivers")
-            .child(user.uid)
-            .child("newTripStatus")
-            .set("offline");
       } catch (e) {
         debugPrint("Firebase offline update error: $e");
       }
     }
-
-    // Stop listening to newTripStatus
-    try {
-      newTripRequestReference?.onDisconnect();
-      newTripRequestReference?.remove();
-    } catch (e) {
-      debugPrint("newTripRequestReference removal error: $e");
-    }
-    newTripRequestReference = null;
 
     // Cancel GPS position updates stream
     try {
@@ -414,7 +469,7 @@ class _HomePageState extends State<HomePage> {
   initializePushNotificationSystem() {
     PushNotificationSystem notificationSystem = PushNotificationSystem();
     notificationSystem.generateDeviceRegistrationToken();
-    notificationSystem.startListeningForNewNotification(context);
+    notificationSystem.startListeningForNewNotification();
   }
 
   @override
@@ -430,11 +485,13 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _heartbeatTimer?.cancel();
+    _tripFeedTimer?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return SafeArea(
       child: Scaffold(
         body: Stack(
@@ -507,8 +564,8 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                     Text(
                                       (!isDriverAvailable)
-                                          ? "GO ONLINE NOW"
-                                          : "GO OFFLINE NOW",
+                                          ? strings.goOnlineNow
+                                          : strings.goOfflineNow,
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(
                                         fontSize: 22,
@@ -521,8 +578,8 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                     Text(
                                       (!isDriverAvailable)
-                                          ? "You are about to go online, you will become available to receive trip requests from users."
-                                          : "You are about to go offline, you will stop receiving new trip requests from users.",
+                                          ? strings.goOnlineDescription
+                                          : strings.goOfflineDescription,
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(
                                         color: Colors.white,
@@ -538,9 +595,9 @@ class _HomePageState extends State<HomePage> {
                                             onPressed: () {
                                               Navigator.pop(context);
                                             },
-                                            child: const Text(
-                                              "BACK",
-                                              style: TextStyle(
+                                            child: Text(
+                                              strings.back,
+                                              style: const TextStyle(
                                                   color: Colors.black),
                                             ),
                                           ),
@@ -553,11 +610,12 @@ class _HomePageState extends State<HomePage> {
                                             onPressed: () async {
                                               final nextOnlineStatus =
                                                   !isDriverAvailable;
-                                              final apiResult =
-                                                  await ApiService.toggleOnlineStatus(
+                                              final apiResult = await ApiService
+                                                  .toggleOnlineStatus(
                                                 nextOnlineStatus,
                                               );
-                                              if (apiResult['statusCode'] != 200) {
+                                              if (apiResult['statusCode'] !=
+                                                  200) {
                                                 if (mounted) {
                                                   ScaffoldMessenger.of(context)
                                                       .showSnackBar(
@@ -565,7 +623,8 @@ class _HomePageState extends State<HomePage> {
                                                       content: Text(
                                                         apiResult['data']
                                                                 ?['error'] ??
-                                                            'Could not update driver status.',
+                                                            strings
+                                                                .couldNotUpdateDriverStatus,
                                                       ),
                                                     ),
                                                   );
@@ -610,9 +669,9 @@ class _HomePageState extends State<HomePage> {
                                                   ? Colors.green
                                                   : Colors.pink,
                                             ),
-                                            child: const Text(
-                                              "CONFIRM",
-                                              style: TextStyle(
+                                            child: Text(
+                                              strings.confirm,
+                                              style: const TextStyle(
                                                   color: Colors.white),
                                             ),
                                           ),
@@ -629,7 +688,9 @@ class _HomePageState extends State<HomePage> {
                       backgroundColor: colorToShow,
                     ),
                     child: Text(
-                      titleToShow,
+                      isDriverAvailable
+                          ? strings.goOfflineNow
+                          : strings.goOnlineNow,
                       style: const TextStyle(color: Colors.white),
                     ),
                   ),
@@ -643,7 +704,8 @@ class _HomePageState extends State<HomePage> {
               left: 16,
               right: 16,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: const Color(0xEE1A1A1A),
                   borderRadius: BorderRadius.circular(16),
@@ -683,8 +745,8 @@ class _HomePageState extends State<HomePage> {
                         children: [
                           Text(
                             isDriverAvailable
-                                ? "🚕 ታክሲ በመስመር ላይ (Online)"
-                                : "🛑 ታክሲ ከመስመር ውጭ (Offline)",
+                                ? "🚕 ${strings.onlineStatus}"
+                                : "🛑 ${strings.offlineStatus}",
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -695,7 +757,7 @@ class _HomePageState extends State<HomePage> {
                           Text(
                             currentPositionOfDriver != null
                                 ? "ደብረ ማርቆስ • ${currentPositionOfDriver!.latitude.toStringAsFixed(4)}, ${currentPositionOfDriver!.longitude.toStringAsFixed(4)}"
-                                : "ደብረ ማርቆስ • Debre Markos, Ethiopia",
+                                : "ደብረ ማርቆስ",
                             style: const TextStyle(
                               color: Colors.white70,
                               fontSize: 11,
@@ -707,8 +769,9 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.my_location, color: Colors.blueAccent),
-                      tooltip: "Re-center GPS",
+                      icon: const Icon(Icons.my_location,
+                          color: Colors.blueAccent),
+                      tooltip: strings.recenterGps,
                       onPressed: () {
                         getCurrentLiveLocationOfDriver();
                       },

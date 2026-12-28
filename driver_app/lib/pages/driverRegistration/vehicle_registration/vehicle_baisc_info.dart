@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
+import '../../../l10n/app_localizations.dart';
+
 class VehicleBasicInfoScreen extends StatefulWidget {
   const VehicleBasicInfoScreen({super.key});
 
@@ -14,17 +16,18 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text("Vehicle Info"),
+          title: Text(strings.vehicleInfoTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text(
-                "Close",
-                style: TextStyle(color: Colors.black),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
               ),
             ),
           ],
@@ -65,7 +68,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                                 width: 100,
                               ),
                               const SizedBox(width: 10),
-                              const Text("Car"),
+                              Text(strings.carVehicle),
                             ],
                           ),
                           value: registrationProvider.selectedVehicle == "Car",
@@ -85,7 +88,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                                 width: 100,
                               ),
                               const SizedBox(width: 10),
-                              const Text("Bike"),
+                              Text(strings.bikeVehicle),
                             ],
                           ),
                           value: registrationProvider.selectedVehicle == "Bike",
@@ -105,7 +108,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                                 width: 100,
                               ),
                               const SizedBox(width: 10),
-                              const Text("Auto"),
+                              Text(strings.autoVehicle),
                             ],
                           ),
                           value: registrationProvider.selectedVehicle == "Auto",
@@ -136,8 +139,8 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                       children: [
                         TextFormField(
                           controller: registrationProvider.brandController,
-                          decoration: const InputDecoration(
-                            labelText: 'Brand Name',
+                          decoration: InputDecoration(
+                            labelText: strings.brandField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -147,7 +150,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Brand Name is required';
+                              return strings.brandRequired;
                             }
                             return null;
                           },
@@ -157,8 +160,8 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                         const SizedBox(height: 16),
                         TextFormField(
                           controller: registrationProvider.colorController,
-                          decoration: const InputDecoration(
-                            labelText: 'Color',
+                          decoration: InputDecoration(
+                            labelText: strings.colorField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -168,7 +171,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Color is required';
+                              return strings.colorRequired;
                             }
                             return null;
                           },
@@ -180,8 +183,8 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                           controller:
                               registrationProvider.productionYearController,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Production Year',
+                          decoration: InputDecoration(
+                            labelText: strings.productionYearField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -191,7 +194,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Production Year is required';
+                              return strings.productionYearRequired;
                             }
                             return null;
                           },
@@ -202,8 +205,8 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                         TextFormField(
                           controller:
                               registrationProvider.numberPlateController,
-                          decoration: const InputDecoration(
-                            labelText: 'Number Plate',
+                          decoration: InputDecoration(
+                            labelText: strings.numberPlateField,
                             border: OutlineInputBorder(
                               borderRadius:
                                   BorderRadius.all(Radius.circular(12)),
@@ -213,7 +216,7 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Number Plate is required';
+                              return strings.numberPlateRequired;
                             }
                             return null;
                           },
@@ -249,8 +252,10 @@ class _VehicleBasicInfoScreenState extends State<VehicleBasicInfoScreen> {
                                 ? Colors.green
                                 : Colors.grey,
                       ),
-                      child: const Text('Done',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],

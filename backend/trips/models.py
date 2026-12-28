@@ -154,6 +154,16 @@ class Trip(models.Model):
         ('cbe_birr', 'CBE Birr'),
         ('wallet', 'Driver Wallet'),
     )
+    PAYMENT_STATUSES = (
+        ('pending', 'Pending'),
+        ('paid', 'Paid'),
+    )
+    FARE_ADJUSTMENT_STATUSES = (
+        ('none', 'No adjustment required'),
+        ('pending', 'Passenger confirmation pending'),
+        ('accepted', 'Accepted by passenger'),
+        ('rejected', 'Rejected by passenger'),
+    )
 
     # Allowed sequential state transitions
     VALID_TRANSITIONS = {
@@ -185,13 +195,16 @@ class Trip(models.Model):
     estimated_duration_minutes = models.FloatField(default=0.0)
     fare_estimate_etb = models.FloatField(default=0.0)   # locked at booking (SRS BR-05)
     fare_amount_etb = models.FloatField(default=0.0)     # finalised at completion
+    bid_amount_etb = models.FloatField(null=True, blank=True)
     surge_multiplier = models.FloatField(default=1.0)
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHODS, default='cash')  # STEP 4: Payment method selection
+    payment_status = models.CharField(max_length=10, choices=PAYMENT_STATUSES, default='pending')
     cancelled_by = models.CharField(max_length=10, blank=True, null=True)  # 'passenger'|'driver'|'system'
 
     # Delivery-specific recipient security handshake (4-digit OTP) & brute force counter
     recipient_name = models.CharField(max_length=150, blank=True, null=True)
     recipient_phone = models.CharField(max_length=20, blank=True, null=True)
+    package_note = models.CharField(max_length=500, blank=True, default='')
     delivery_code = models.CharField(max_length=4, blank=True, null=True)
     is_delivery_verified = models.BooleanField(default=False)
     otp_failed_attempts = models.IntegerField(default=0)
@@ -200,10 +213,19 @@ class Trip(models.Model):
     actual_distance_km = models.FloatField(null=True, blank=True)
     actual_duration_minutes = models.FloatField(null=True, blank=True)
     fare_adjustment_etb = models.FloatField(default=0.0)
+    proposed_fare_amount_etb = models.FloatField(null=True, blank=True)
+    wallet_credit_applied_etb = models.FloatField(default=0.0)
+    passenger_payable_etb = models.FloatField(default=0.0)
+    fare_adjustment_status = models.CharField(
+        max_length=10,
+        choices=FARE_ADJUSTMENT_STATUSES,
+        default='none',
+    )
 
     # Scheduling and optional passenger protection
     scheduled_for = models.DateTimeField(null=True, blank=True)
     is_scheduled = models.BooleanField(default=False)
+    scheduled_driver_notified_at = models.DateTimeField(null=True, blank=True)
     insurance_opted = models.BooleanField(default=False)
     insurance_fee_etb = models.FloatField(default=5.0)
 

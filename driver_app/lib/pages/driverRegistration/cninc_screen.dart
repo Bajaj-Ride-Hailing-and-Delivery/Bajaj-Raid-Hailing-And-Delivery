@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
+import '../../l10n/app_localizations.dart';
 
 class CNICScreen extends StatefulWidget {
   const CNICScreen({super.key});
@@ -17,18 +18,21 @@ class _CNICScreenState extends State<CNICScreen> {
 
   @override
   Widget build(BuildContext context) {
-
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Kebele ID (የቀበሌ መታወቂያ)'),
+          title: Text(strings.kebeleIdTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -43,7 +47,7 @@ class _CNICScreenState extends State<CNICScreen> {
                   // Kebele ID Front Side Upload
                   _buildImagePickerFront(
                       context,
-                      'Kebele / National ID (Front Side - የፊት ገጽ)',
+                      strings.kebeleIdFront,
                       registrationProvider.cnincFrontImage,
                       () => registrationProvider.pickAndCropCnincImage(true)),
                   const SizedBox(height: 16),
@@ -51,7 +55,7 @@ class _CNICScreenState extends State<CNICScreen> {
                   // Kebele ID Back Side Upload
                   _buildImagePickerBack(
                       context,
-                      'Kebele / National ID (Back Side - የጀርባ ገጽ)',
+                      strings.kebeleIdBack,
                       registrationProvider.cnincBackImage,
                       () => registrationProvider.pickAndCropCnincImage(false)),
                   const SizedBox(height: 16),
@@ -72,9 +76,9 @@ class _CNICScreenState extends State<CNICScreen> {
                     ),
                     child: TextFormField(
                       controller: registrationProvider.cnicController,
-                      decoration: const InputDecoration(
-                          labelText: 'Kebele ID / National ID Number',
-                          hintText: 'e.g. DM-0492 or 12345678',
+                      decoration: InputDecoration(
+                          labelText: strings.kebeleIdNumber,
+                          hintText: strings.kebeleIdExample,
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.all(
                                 Radius.circular(12),
@@ -84,10 +88,10 @@ class _CNICScreenState extends State<CNICScreen> {
                       maxLength: 20,
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
-                          return 'ID Number is required';
+                          return strings.idNumberRequired;
                         }
                         if (value.trim().length < 4) {
-                          return 'Please enter a valid ID number (at least 4 characters)';
+                          return strings.validIdNumber;
                         }
                         return null;
                       },
@@ -119,8 +123,10 @@ class _CNICScreenState extends State<CNICScreen> {
                             ? Colors.green
                             : Colors.grey,
                       ),
-                      child: const Text('Done',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],
@@ -134,6 +140,7 @@ class _CNICScreenState extends State<CNICScreen> {
 
   Widget _buildImagePickerFront(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -171,9 +178,9 @@ class _CNICScreenState extends State<CNICScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),
@@ -187,6 +194,7 @@ class _CNICScreenState extends State<CNICScreen> {
 
   Widget _buildImagePickerBack(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -220,9 +228,9 @@ class _CNICScreenState extends State<CNICScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),

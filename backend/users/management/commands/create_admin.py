@@ -11,6 +11,13 @@ User = get_user_model()
 class Command(BaseCommand):
     help = 'Creates the initial administrator from explicitly configured environment variables'
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--reset-existing-password',
+            action='store_true',
+            help='Explicitly replace the password of an existing superuser with the configured password.',
+        )
+
     def handle(self, *args, **options):
         username = os.environ.get('DJANGO_ADMIN_USERNAME', '').strip()
         email = os.environ.get('DJANGO_ADMIN_EMAIL', '').strip()
@@ -28,6 +35,20 @@ class Command(BaseCommand):
                     f'Username "{username}" already exists but is not a superuser; '
                     'choose a different DJANGO_ADMIN_USERNAME.'
                 )
+            if options['reset_existing_password']:
+                validate_password(password, user=existing_user)
+                existing_user.email = email
+                existing_user.role = 'admin'
+                existing_user.is_approved = True
+                existing_user.is_active = True
+                existing_user.set_password(password)
+                existing_user.save(update_fields=[
+                    'email', 'role', 'is_approved', 'is_active', 'password',
+                ])
+                self.stdout.write(self.style.SUCCESS(
+                    f'Administrator "{username}" was updated with the configured credentials.'
+                ))
+                return
             if existing_user.role != 'admin':
                 existing_user.role = 'admin'
                 existing_user.save(update_fields=['role'])

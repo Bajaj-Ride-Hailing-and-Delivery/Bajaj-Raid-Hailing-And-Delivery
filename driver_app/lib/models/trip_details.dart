@@ -17,6 +17,7 @@ class TripDetails {
   String? recipientPhone;
   String? packageNote;
   String? deliveryOtp;
+  String? paymentMethod;
 
   TripDetails({
     this.tripID,
@@ -30,5 +31,29 @@ class TripDetails {
     this.recipientPhone,
     this.packageNote,
     this.deliveryOtp,
+    this.paymentMethod,
   });
+
+  factory TripDetails.fromApi(Map<String, dynamic> trip) {
+    return TripDetails(
+      tripID: trip['id']?.toString(),
+      pickUpLatLng: LatLng(
+        (trip['pickup_latitude'] as num).toDouble(),
+        (trip['pickup_longitude'] as num).toDouble(),
+      ),
+      pickupAddress: trip['pickup_landmark_name']?.toString(),
+      dropOffLatLng: LatLng(
+        (trip['dropoff_latitude'] as num).toDouble(),
+        (trip['dropoff_longitude'] as num).toDouble(),
+      ),
+      dropOffAddress: trip['dropoff_landmark_name']?.toString(),
+      userName: trip['passenger_name']?.toString(),
+      userPhone: trip['passenger_phone']?.toString(),
+      serviceType: trip['trip_type']?.toString() ?? 'ride',
+      recipientPhone: trip['recipient_phone']?.toString(),
+      packageNote: trip['package_note']?.toString(),
+      deliveryOtp: trip['delivery_code']?.toString(),
+      paymentMethod: trip['payment_method']?.toString() ?? 'cash',
+    );
+  }
 }

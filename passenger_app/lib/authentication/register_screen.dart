@@ -1,6 +1,4 @@
 import 'package:country_picker/country_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:passenger_app/appInfo/auth_provider.dart';
@@ -8,7 +6,6 @@ import 'package:passenger_app/authentication/user_information_screen.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import 'package:passenger_app/pages/blocked_screen.dart';
 import 'package:passenger_app/pages/home_page.dart';
-import 'package:passenger_app/widgets/loading_dialog.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -248,27 +245,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ),
                 const SizedBox(height: 15),
-                Container(
-                  width: MediaQuery.of(context).size.width * 0.9,
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border:
-                        Border.all(color: Colors.amber.shade700, width: 1.5),
-                  ),
-                  child: TextButton.icon(
-                    onPressed: () => startDemoSession(),
-                    icon: const Icon(Icons.flash_on, color: Colors.deepOrange),
-                    label: const Text(
-                      "⚡ Quick Demo Login / ፈጣን ሙከራ (1-Tap)",
-                      style: TextStyle(
-                          color: Colors.black87,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 15),
                 const Text(
                   "By proceeding, you consent to get calls, WhatsApp or SMS messages, including by automated means, from Debre Markos Smart Meter Taxi to the number provided.",
                   textAlign: TextAlign.center,
@@ -309,56 +285,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     String fullPhoneNumber = '+${selectedCountry.phoneCode}$phoneNumber';
     authRepo.signInWithPhone(context: context, phoneNumber: fullPhoneNumber);
-  }
-
-  void startDemoSession() async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => LoadingDialog(messageText: "Starting Demo Session..."),
-    );
-    try {
-      UserCredential cred;
-      try {
-        cred = await FirebaseAuth.instance.signInAnonymously();
-      } catch (_) {
-        try {
-          cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
-            email: "demo.passenger@debremarkos.com",
-            password: "password123456",
-          );
-        } catch (_) {
-          cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-            email: "demo.passenger@debremarkos.com",
-            password: "password123456",
-          );
-        }
-      }
-
-      DatabaseReference userRef = FirebaseDatabase.instance
-          .ref()
-          .child("users")
-          .child(cred.user!.uid);
-      await userRef.update({
-        "id": cred.user!.uid,
-        "name": "Demo Passenger (ተሳፋሪ)",
-        "phone": "+251911000000",
-        "email": "demo.passenger@debremarkos.com",
-        "blockStatus": "no",
-      });
-
-      if (!mounted) return;
-      Navigator.pop(context);
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const HomePage()),
-        (route) => false,
-      );
-    } catch (err) {
-      if (!mounted) return;
-      Navigator.pop(context);
-      commonMethods.displaySnackBar("Demo error: ${err.toString()}", context);
-    }
   }
 
   void navigate({required bool isSingedIn}) {

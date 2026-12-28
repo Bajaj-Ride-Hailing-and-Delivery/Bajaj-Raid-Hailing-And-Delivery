@@ -10,9 +10,11 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:driver_app/methods/common_method.dart';
 import 'package:driver_app/methods/map_theme_methods.dart';
 import 'package:driver_app/models/trip_details.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
+import 'package:driver_app/pages/chat/trip_chat_page.dart';
+import 'package:driver_app/services/api_service.dart';
 import 'package:driver_app/services/landmark_service.dart';
 import 'package:driver_app/widgets/loading_dialog.dart';
-import 'package:driver_app/widgets/payment_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../global/global.dart';
@@ -68,8 +70,7 @@ class _NewTripPageState extends State<NewTripPage> {
     if (widget.newTripDetailsInfo?.pickUpLatLng != null) {
       list.add(
         fmap.Marker(
-          point: osm.LatLng(
-              widget.newTripDetailsInfo!.pickUpLatLng!.latitude,
+          point: osm.LatLng(widget.newTripDetailsInfo!.pickUpLatLng!.latitude,
               widget.newTripDetailsInfo!.pickUpLatLng!.longitude),
           width: 38,
           height: 38,
@@ -82,8 +83,7 @@ class _NewTripPageState extends State<NewTripPage> {
     if (widget.newTripDetailsInfo?.dropOffLatLng != null) {
       list.add(
         fmap.Marker(
-          point: osm.LatLng(
-              widget.newTripDetailsInfo!.dropOffLatLng!.latitude,
+          point: osm.LatLng(widget.newTripDetailsInfo!.dropOffLatLng!.latitude,
               widget.newTripDetailsInfo!.dropOffLatLng!.longitude),
           width: 38,
           height: 38,
@@ -100,8 +100,7 @@ class _NewTripPageState extends State<NewTripPage> {
     if (widget.newTripDetailsInfo?.pickUpLatLng != null) {
       list.add(
         fmap.CircleMarker(
-          point: osm.LatLng(
-              widget.newTripDetailsInfo!.pickUpLatLng!.latitude,
+          point: osm.LatLng(widget.newTripDetailsInfo!.pickUpLatLng!.latitude,
               widget.newTripDetailsInfo!.pickUpLatLng!.longitude),
           radius: 20,
           useRadiusInMeter: true,
@@ -114,8 +113,7 @@ class _NewTripPageState extends State<NewTripPage> {
     if (widget.newTripDetailsInfo?.dropOffLatLng != null) {
       list.add(
         fmap.CircleMarker(
-          point: osm.LatLng(
-              widget.newTripDetailsInfo!.dropOffLatLng!.latitude,
+          point: osm.LatLng(widget.newTripDetailsInfo!.dropOffLatLng!.latitude,
               widget.newTripDetailsInfo!.dropOffLatLng!.longitude),
           radius: 20,
           useRadiusInMeter: true,
@@ -127,25 +125,32 @@ class _NewTripPageState extends State<NewTripPage> {
     }
     return list;
   }
+
   MapThemeMethods themeMethods = MapThemeMethods();
   double googleMapPaddingFromBottom = 0;
   List<LatLng> coordinatesPolylineLatLngList = [];
-  PolylinePoints polylinePoints = PolylinePoints();
   Set<Marker> markersSet = Set<Marker>();
   Set<Circle> circlesSet = Set<Circle>();
   Set<Polyline> polyLinesSet = Set<Polyline>();
   BitmapDescriptor? carMarkerIcon;
-  final DebreMarkosTileProvider _debreMarkosTileProvider = DebreMarkosTileProvider();
-  MapType currentMapType = MapType.none; // Defaults to high-resolution Debre Markos street tiles
+  final DebreMarkosTileProvider _debreMarkosTileProvider =
+      DebreMarkosTileProvider();
+  MapType currentMapType =
+      MapType.none; // Defaults to high-resolution Debre Markos street tiles
   bool directionRequested = false;
   String statusOfTrip = "accepted";
   String durationText = "";
   String buttonTitleText = "ARRIVED";
   Color buttonColor = Colors.indigoAccent;
+  bool _isSubmittingTripAction = false;
+  double _actualDistanceMeters = 0;
+  DateTime? _tripStartedAt;
+  Position? _lastTripPosition;
 
   String _getResolvedAddress(String? rawAddress, LatLng? latLng) {
     if (latLng != null) {
-      final match = LandmarkService().findNearestLandmark(latLng.latitude, latLng.longitude);
+      final match = LandmarkService()
+          .findNearestLandmark(latLng.latitude, latLng.longitude);
       if (match != null) {
         if (rawAddress == null ||
             rawAddress == "Unknown" ||
@@ -158,6 +163,7 @@ class _NewTripPageState extends State<NewTripPage> {
     }
     return rawAddress ?? "Debre Markos";
   }
+
   String distanceText = "";
   CommonMethods commonMethods = CommonMethods();
 
@@ -181,13 +187,14 @@ class _NewTripPageState extends State<NewTripPage> {
   obtainDirectionAndDrawRoute(
       sourceLocationLatLng, destinationLocationLatLng) async {
     try {
+      final strings = AppLocalizations.of(context)!;
       // Start by logging the method entry
 
       showDialog(
         barrierDismissible: false,
         context: context,
-        builder: (BuildContext context) => const LoadingDialog(
-          messageText: 'Please wait...',
+        builder: (BuildContext context) => LoadingDialog(
+          messageText: strings.waitPlease,
         ),
       );
 
@@ -200,11 +207,10 @@ class _NewTripPageState extends State<NewTripPage> {
         return;
       }
 
-      PolylinePoints pointsPolyline = PolylinePoints();
       List<PointLatLng> latLngPoints = [];
       try {
         latLngPoints =
-            pointsPolyline.decodePolyline(tripDetailsInfo.encodedPoints!);
+            PolylinePoints().decodePolyline(tripDetailsInfo.encodedPoints!);
       } catch (_) {}
 
       coordinatesPolylineLatLngList.clear();
@@ -250,10 +256,14 @@ class _NewTripPageState extends State<NewTripPage> {
       });
 
       // Fit the polyline on google map
-      double minLat = min(sourceLocationLatLng.latitude, destinationLocationLatLng.latitude);
-      double maxLat = max(sourceLocationLatLng.latitude, destinationLocationLatLng.latitude);
-      double minLng = min(sourceLocationLatLng.longitude, destinationLocationLatLng.longitude);
-      double maxLng = max(sourceLocationLatLng.longitude, destinationLocationLatLng.longitude);
+      double minLat = min(
+          sourceLocationLatLng.latitude, destinationLocationLatLng.latitude);
+      double maxLat = max(
+          sourceLocationLatLng.latitude, destinationLocationLatLng.latitude);
+      double minLng = min(
+          sourceLocationLatLng.longitude, destinationLocationLatLng.longitude);
+      double maxLng = max(
+          sourceLocationLatLng.longitude, destinationLocationLatLng.longitude);
 
       if ((maxLat - minLat) < 0.005) {
         minLat -= 0.003;
@@ -372,14 +382,13 @@ class _NewTripPageState extends State<NewTripPage> {
   }
 
   getLiveLocationUpdatesOfDriver() {
-    LatLng lastPositionLatLng = const LatLng(0, 0);
-
     positionStreamNewTripPage = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 2,
       ),
     ).listen((Position positionDriver) {
+      _trackActualTripDistance(positionDriver);
       driverCurrentPosition = positionDriver;
 
       LatLng driverCurrentPositionLatLng = LatLng(
@@ -418,24 +427,110 @@ class _NewTripPageState extends State<NewTripPage> {
         };
       });
 
-      lastPositionLatLng = driverCurrentPositionLatLng;
-
       //update Trip Details Information
       updateTripDetailsInformation();
 
-      //update driver location to tripRequest
-      Map updatedLocationOfDriver = {
-        "latitude": driverCurrentPosition!.latitude,
-        "longitude": driverCurrentPosition!.longitude,
-        "heading": driverCurrentPosition!.heading,
-      };
-      FirebaseDatabase.instance
-          .ref()
-          .child("tripRequest")
-          .child(widget.newTripDetailsInfo!.tripID!)
-          .child("driverLocation")
-          .set(updatedLocationOfDriver);
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) {
+        final locationUpdate = <String, Object>{
+          'latitude': driverCurrentPosition!.latitude,
+          'longitude': driverCurrentPosition!.longitude,
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        };
+        final heading = driverCurrentPosition!.heading;
+        if (heading >= 0 && heading <= 360) {
+          locationUpdate['heading'] = heading;
+        }
+        FirebaseDatabase.instance
+            .ref()
+            .child('onlineDrivers')
+            .child(uid)
+            .update(locationUpdate)
+            .catchError((Object error) {
+          debugPrint('Could not publish driver location: $error');
+        });
+      }
+      ApiService.sendHeartbeat(
+        latitude: positionDriver.latitude,
+        longitude: positionDriver.longitude,
+        isOnline: true,
+      ).then((result) {
+        if (result['statusCode'] != 200) {
+          debugPrint('Trip heartbeat failed: ${result['data']}');
+        }
+      }).catchError((Object error) {
+        debugPrint('Trip heartbeat failed: $error');
+      });
     });
+  }
+
+  void _trackActualTripDistance(Position position) {
+    if (statusOfTrip != 'started' ||
+        !position.accuracy.isFinite ||
+        position.accuracy > 50) {
+      return;
+    }
+
+    final previous = _lastTripPosition;
+    _lastTripPosition = position;
+    if (previous == null) return;
+
+    final distanceMeters = Geolocator.distanceBetween(
+      previous.latitude,
+      previous.longitude,
+      position.latitude,
+      position.longitude,
+    );
+    final elapsedMilliseconds =
+        position.timestamp.difference(previous.timestamp).inMilliseconds;
+    if (!distanceMeters.isFinite ||
+        distanceMeters <= 0 ||
+        elapsedMilliseconds <= 0 ||
+        distanceMeters / (elapsedMilliseconds / 1000) > 55) {
+      return;
+    }
+    _actualDistanceMeters += distanceMeters;
+  }
+
+  Future<void> _submitActualFare() async {
+    final tripId = widget.newTripDetailsInfo?.tripID;
+    final startedAt = _tripStartedAt;
+    final actualDistanceKm = _actualDistanceMeters / 1000;
+    final actualDurationMinutes = startedAt == null
+        ? 0.0
+        : DateTime.now().difference(startedAt).inSeconds / 60;
+    if (tripId == null || actualDistanceKm <= 0 || actualDurationMinutes <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'GPS measurements were unavailable; the booked fare will remain unchanged.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    final response = await ApiService.recalculateTripFare(
+      tripId: tripId,
+      actualDistanceKm: actualDistanceKm,
+      actualDurationMinutes: actualDurationMinutes,
+    );
+    if (response['statusCode'] == 200) return;
+
+    final data = response['data'];
+    final error = data is Map
+        ? data['error']?.toString() ?? 'Fare recalculation failed.'
+        : 'Fare recalculation failed.';
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              '$error The booked fare will be used unless the server has already stored a proposal.'),
+        ),
+      );
+    }
   }
 
   updateTripDetailsInformation() async {
@@ -450,7 +545,7 @@ class _NewTripPageState extends State<NewTripPage> {
           driverCurrentPosition!.latitude, driverCurrentPosition!.longitude);
 
       LatLng dropOffDestinationLocationLatLng;
-      if (statusOfTrip == "accepted") {
+      if (statusOfTrip == "accepted" || statusOfTrip == "arrived") {
         dropOffDestinationLocationLatLng =
             widget.newTripDetailsInfo!.pickUpLatLng!;
       } else {
@@ -473,12 +568,7 @@ class _NewTripPageState extends State<NewTripPage> {
   }
 
   void _verifyDeliveryOtpAndEndTrip() {
-    final expectedOtp = widget.newTripDetailsInfo?.deliveryOtp;
-    if (expectedOtp == null || expectedOtp.trim().isEmpty) {
-      endTripNow();
-      return;
-    }
-
+    final strings = AppLocalizations.of(context)!;
     final otpInputController = TextEditingController();
     showDialog(
       context: context,
@@ -487,13 +577,13 @@ class _NewTripPageState extends State<NewTripPage> {
         return AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
               Icon(Icons.verified, color: Colors.amber, size: 28),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Delivery Handshake PIN\nየተቀባይ ማረጋገጫ ኮድ',
+                  strings.deliveryPin,
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -502,8 +592,8 @@ class _NewTripPageState extends State<NewTripPage> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Please ask the package recipient for their 4-digit security PIN before completing handover:',
+              Text(
+                strings.deliveryPinPrompt,
                 style: TextStyle(fontSize: 13, color: Colors.black87),
               ),
               const SizedBox(height: 16),
@@ -529,7 +619,7 @@ class _NewTripPageState extends State<NewTripPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('CANCEL (ሰርዝ)',
+              child: Text(strings.cancelAction,
                   style: TextStyle(color: Colors.grey)),
             ),
             ElevatedButton(
@@ -537,22 +627,50 @@ class _NewTripPageState extends State<NewTripPage> {
                 backgroundColor: Colors.amber.shade700,
                 foregroundColor: Colors.black,
               ),
-              onPressed: () {
-                final entered = otpInputController.text.trim();
-                if (entered == expectedOtp) {
-                  Navigator.pop(ctx);
-                  endTripNow();
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      backgroundColor: Colors.red,
-                      content: Text(
-                          'Invalid Security PIN! Please confirm with the recipient.'),
-                    ),
-                  );
-                }
-              },
-              child: const Text('CONFIRM HANDOVER (አረጋግጥ)'),
+              onPressed: _isSubmittingTripAction
+                  ? null
+                  : () async {
+                      final entered = otpInputController.text.trim();
+                      if (entered.length != 4 ||
+                          int.tryParse(entered) == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: Colors.red,
+                            content: Text(strings.fourDigitPinError),
+                          ),
+                        );
+                        return;
+                      }
+                      await _submitActualFare();
+                      setState(() => _isSubmittingTripAction = true);
+                      final tripId = widget.newTripDetailsInfo?.tripID;
+                      final result = tripId == null
+                          ? {
+                              'statusCode': 400,
+                              'data': {'error': strings.tripIdMissingShort}
+                            }
+                          : await ApiService.verifyDeliveryOtp(tripId, entered);
+                      if (!mounted) return;
+                      setState(() => _isSubmittingTripAction = false);
+                      if (result['statusCode'] == 200) {
+                        Navigator.pop(ctx);
+                        await positionStreamNewTripPage?.cancel();
+                        if (mounted) Navigator.pop(context);
+                      } else {
+                        final data = result['data'];
+                        final error = data is Map
+                            ? data['error']?.toString() ??
+                                strings.pinVerificationFailed
+                            : strings.pinVerificationFailed;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: Colors.red,
+                            content: Text(error),
+                          ),
+                        );
+                      }
+                    },
+              child: Text(strings.confirmHandover),
             ),
           ],
         );
@@ -561,108 +679,54 @@ class _NewTripPageState extends State<NewTripPage> {
   }
 
   endTripNow() async {
+    final strings = AppLocalizations.of(context)!;
     showDialog(
       barrierDismissible: false,
       context: context,
-      builder: (BuildContext context) => const LoadingDialog(
-        messageText: 'Please wait...',
+      builder: (BuildContext context) => LoadingDialog(
+        messageText: strings.waitPlease,
       ),
     );
 
-    var driverCurrentLocationLatLng = LatLng(
-        driverCurrentPosition?.latitude ?? 10.3357,
-        driverCurrentPosition?.longitude ?? 37.7285);
-    var directionDetailsEndTripInfo =
-        await CommonMethods.getDirectionDetailsFromAPI(
-            widget.newTripDetailsInfo!.pickUpLatLng!,
-            driverCurrentLocationLatLng);
+    await _submitActualFare();
+    final tripId = widget.newTripDetailsInfo?.tripID;
+    final result = tripId == null
+        ? {
+            'statusCode': 400,
+            'data': {'error': strings.tripIdMissingShort}
+          }
+        : await ApiService.updateTripStatus(tripId, 'completed');
+    if (!mounted) return;
     Navigator.pop(context);
-    // String fareamount =
-    //     (commonMethods.calculateFareAmountInPKR(directionDetailsEndTripInfo!))
-    //         .toString();
-    String finalFareAmount = "0";
-    // Placeholder for actual fare calculation
-    if (bidAmount != "null") {
-      finalFareAmount = bidAmount.toString();
-    } else {
-      finalFareAmount = fareAmount.toString();
+    if (result['statusCode'] != 200) {
+      final data = result['data'];
+      final error = data is Map
+          ? data['error']?.toString() ?? strings.tripCouldNotComplete
+          : strings.tripCouldNotComplete;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+      return;
     }
-
-    FirebaseDatabase.instance
-        .ref()
-        .child("tripRequest")
-        .child(widget.newTripDetailsInfo!.tripID!)
-        .child("fareAmount")
-        .set(finalFareAmount);
-
-    FirebaseDatabase.instance
-        .ref()
-        .child("tripRequest")
-        .child(widget.newTripDetailsInfo!.tripID!)
-        .child("status")
-        .set("ended");
-
-    positionStreamNewTripPage!.cancel();
-
-    displayLoadingDialog(finalFareAmount);
-
-    saveFareAmountToDriverTotalEearning(finalFareAmount);
+    await positionStreamNewTripPage?.cancel();
+    if (mounted) Navigator.pop(context);
   }
 
-  displayLoadingDialog(faremmount) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) => PaymentDialog(fareAmount: faremmount),
-    );
-  }
+  Future<bool> _updateTripStatus(String nextStatus) async {
+    final strings = AppLocalizations.of(context)!;
+    final tripId = widget.newTripDetailsInfo?.tripID;
+    if (tripId == null) {
+      commonMethods.displaySnackBar(strings.tripIdMissingShort, context);
+      return false;
+    }
+    final result = await ApiService.updateTripStatus(tripId, nextStatus);
+    if (result['statusCode'] == 200) return true;
 
-  saveFareAmountToDriverTotalEearning(String fareAmount) async {
-    DatabaseReference driverEarningRef = FirebaseDatabase.instance
-        .ref()
-        .child("drivers")
-        .child(FirebaseAuth.instance.currentUser!.uid)
-        .child("earnings");
-    await driverEarningRef.once().then((snap) {
-      if (snap.snapshot.value != null) {
-        double previousTotalEarning = double.parse(
-          snap.snapshot.value.toString(),
-        );
-        double fareAmountForThisAmount = double.parse(fareAmount);
-        double newTotalEarning = previousTotalEarning + fareAmountForThisAmount;
-        driverEarningRef.set(newTotalEarning);
-      } else {
-        driverEarningRef.set(fareAmount);
-      }
-    });
-  }
-
-  saveDriverDataToTripInfo() async {
-    Map<String, dynamic> driverDataMap = {
-      "status": "accepted",
-      "driverId": FirebaseAuth.instance.currentUser!.uid,
-      "driverName": "$driverName $driverSecondName",
-      "driverPhone": driverPhone,
-      "driverPhoto": driverPhoto,
-      "carDetails": "$carModel - $carNumber - $carColor",
-    };
-
-    Map<String, dynamic> driverCurrentLocation = {
-      'latitude': (driverCurrentPosition?.latitude ?? 10.3357).toString(),
-      'longitude': (driverCurrentPosition?.longitude ?? 37.7285).toString(),
-    };
-
-    await FirebaseDatabase.instance
-        .ref()
-        .child("tripRequest")
-        .child(widget.newTripDetailsInfo!.tripID!)
-        .update(driverDataMap);
-    await FirebaseDatabase.instance
-        .ref()
-        .child("tripRequest")
-        .child(widget.newTripDetailsInfo!.tripID!)
-        .child("driverLocation")
-        .update(driverCurrentLocation);
+    final data = result['data'];
+    final error = data is Map
+        ? data['error']?.toString() ?? strings.tripStatusNotUpdated
+        : strings.tripStatusNotUpdated;
+    if (mounted) commonMethods.displaySnackBar(error, context);
+    return false;
   }
 
   @override
@@ -680,11 +744,11 @@ class _NewTripPageState extends State<NewTripPage> {
       speed: 0.0,
       speedAccuracy: 0.0,
     );
-    saveDriverDataToTripInfo();
   }
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     makeMarker();
     return SafeArea(
       child: Scaffold(
@@ -770,10 +834,9 @@ class _NewTripPageState extends State<NewTripPage> {
                     )
                   ],
                 ),
-                height:
-                    (widget.newTripDetailsInfo?.serviceType == "delivery")
-                        ? 335
-                        : 285,
+                height: (widget.newTripDetailsInfo?.serviceType == "delivery")
+                    ? 335
+                    : 285,
                 child: Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -810,7 +873,7 @@ class _NewTripPageState extends State<NewTripPage> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  "Package: ${widget.newTripDetailsInfo?.packageNote?.isNotEmpty == true ? widget.newTripDetailsInfo!.packageNote : 'Parcel'}",
+                                  "${strings.item}: ${widget.newTripDetailsInfo?.packageNote?.isNotEmpty == true ? widget.newTripDetailsInfo!.packageNote : strings.item}",
                                   style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 12,
@@ -840,7 +903,7 @@ class _NewTripPageState extends State<NewTripPage> {
                                             size: 14, color: Colors.white),
                                         SizedBox(width: 4),
                                         Text(
-                                          "Recipient",
+                                          strings.recipient,
                                           style: TextStyle(
                                               fontSize: 11,
                                               color: Colors.white),
@@ -856,24 +919,51 @@ class _NewTripPageState extends State<NewTripPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            widget.newTripDetailsInfo!.userName ?? "No Name",
+                            widget.newTripDetailsInfo!.userName ?? strings.tripParticipant,
                             style: const TextStyle(
                                 color: Colors.green,
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold),
                           ),
-                          GestureDetector(
-                            onTap: () {
-                              launchUrl(
-                                Uri.parse(
-                                    "tel://${widget.newTripDetailsInfo!.userPhone}"),
-                              );
-                            },
-                            child: const Padding(
-                              padding: EdgeInsets.all(10),
-                              child: Icon(Icons.phone_android_outlined,
-                                  color: Colors.white),
-                            ),
+                          Row(
+                            children: [
+                              IconButton(
+                                tooltip: strings.callPassenger,
+                                onPressed: () {
+                                  launchUrl(
+                                    Uri.parse(
+                                      "tel://${widget.newTripDetailsInfo!.userPhone}",
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.phone_android_outlined,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: strings.chatWithPassenger,
+                                onPressed:
+                                    widget.newTripDetailsInfo?.tripID == null
+                                        ? null
+                                        : () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => TripChatPage(
+                                                  tripId: widget
+                                                      .newTripDetailsInfo!
+                                                      .tripID!,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                icon: const Icon(
+                                  Icons.chat_bubble_outline,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           )
                         ],
                       ),
@@ -895,7 +985,9 @@ class _NewTripPageState extends State<NewTripPage> {
                                     widget.newTripDetailsInfo?.pickUpLatLng),
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                    fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
+                                    fontSize: 16,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold),
                               ),
                             ),
                           ],
@@ -918,7 +1010,9 @@ class _NewTripPageState extends State<NewTripPage> {
                                   widget.newTripDetailsInfo?.dropOffLatLng),
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
+                                  fontSize: 16,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold),
                             ),
                           ),
                         ],
@@ -928,49 +1022,58 @@ class _NewTripPageState extends State<NewTripPage> {
                       ),
                       Center(
                         child: ElevatedButton(
-                          onPressed: () async {
-                            if (statusOfTrip == "accepted") {
-                              setState(() {
-                                buttonTitleText = "START TRIP";
-                                buttonColor = Colors.green;
-                              });
-                              statusOfTrip = "arrived";
-                              FirebaseDatabase.instance
-                                  .ref()
-                                  .child("tripRequest")
-                                  .child(widget.newTripDetailsInfo!.tripID!)
-                                  .child("status")
-                                  .set("arrived");
+                          onPressed: _isSubmittingTripAction
+                              ? null
+                              : () async {
+                                  if (statusOfTrip == 'started') {
+                                    if (widget
+                                            .newTripDetailsInfo?.serviceType ==
+                                        'delivery') {
+                                      _verifyDeliveryOtpAndEndTrip();
+                                    } else {
+                                      endTripNow();
+                                    }
+                                    return;
+                                  }
 
-                              await obtainDirectionAndDrawRoute(
-                                  widget.newTripDetailsInfo!.pickUpLatLng,
-                                  widget.newTripDetailsInfo!.dropOffLatLng!);
-                            } else if (statusOfTrip == "arrived") {
-                              setState(() {
-                                buttonTitleText = "END TRIP";
-                                buttonColor = Colors.amber;
-                                statusOfTrip = "ontrip";
-                                FirebaseDatabase.instance
-                                    .ref()
-                                    .child("tripRequest")
-                                    .child(widget.newTripDetailsInfo!.tripID!)
-                                    .child("status")
-                                    .set("ontrip");
-                              });
-                            } else if (statusOfTrip == "ontrip") {
-                              if (widget.newTripDetailsInfo?.serviceType ==
-                                      "delivery" &&
-                                  widget.newTripDetailsInfo?.deliveryOtp !=
-                                      null &&
-                                  widget.newTripDetailsInfo!.deliveryOtp!
-                                      .trim()
-                                      .isNotEmpty) {
-                                _verifyDeliveryOtpAndEndTrip();
-                              } else {
-                                endTripNow();
-                              }
-                            }
-                          },
+                                  final nextStatus = statusOfTrip == 'accepted'
+                                      ? 'arrived'
+                                      : 'started';
+                                  setState(
+                                      () => _isSubmittingTripAction = true);
+                                  final updated =
+                                      await _updateTripStatus(nextStatus);
+                                  if (!mounted) return;
+                                  setState(
+                                      () => _isSubmittingTripAction = false);
+                                  if (!updated) return;
+
+                                  setState(() {
+                                    statusOfTrip = nextStatus;
+                                    if (nextStatus == 'arrived') {
+                                      buttonTitleText = 'START TRIP';
+                                      buttonColor = Colors.green;
+                                    } else {
+                                      buttonTitleText = 'END TRIP';
+                                      buttonColor = Colors.amber;
+                                      _tripStartedAt = DateTime.now();
+                                      _actualDistanceMeters = 0;
+                                      final currentPosition =
+                                          driverCurrentPosition;
+                                      _lastTripPosition =
+                                          currentPosition != null &&
+                                                  currentPosition.accuracy <= 50
+                                              ? currentPosition
+                                              : null;
+                                    }
+                                  });
+                                  if (nextStatus == 'arrived') {
+                                    await obtainDirectionAndDrawRoute(
+                                      widget.newTripDetailsInfo!.pickUpLatLng,
+                                      widget.newTripDetailsInfo!.dropOffLatLng!,
+                                    );
+                                  }
+                                },
                           style: ElevatedButton.styleFrom(
                               backgroundColor: buttonColor),
                           child: Text(

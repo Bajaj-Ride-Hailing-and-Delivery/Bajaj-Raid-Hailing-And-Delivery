@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 class BidDialogWidget extends StatefulWidget {
   final double? initialFareAmount;
@@ -26,11 +27,12 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
   }
 
   void _showBidDialog(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Set Bid Amount'),
+          title: Text(strings.setBidAmount),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -45,8 +47,9 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   errorText: _validateBidAmount(),
-                  helperText:
-                      'Bid must be between ETB ${_calculateLowerLimit().toStringAsFixed(2)}\nand ETB ${_calculateUpperLimit().toStringAsFixed(2)}',
+                  helperText: '${strings.bidMustBetween} ETB '
+                      '${_calculateLowerLimit().toStringAsFixed(2)} and ETB '
+                      '${_calculateUpperLimit().toStringAsFixed(2)}',
                   helperStyle: const TextStyle(color: Colors.black),
                 ),
                 style: const TextStyle(color: Colors.white),
@@ -63,8 +66,8 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
               onPressed: () {
                 Navigator.of(context).pop(); // Close the dialog
               },
-              child: const Text(
-                'Cancel',
+              child: Text(
+                strings.cancel,
                 style: TextStyle(color: Colors.black),
               ),
             ),
@@ -76,8 +79,8 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
                   Navigator.of(context).pop(); // Close the dialog
                 }
               },
-              child: const Text(
-                "OK",
+              child: Text(
+                strings.ok,
                 style: TextStyle(color: Colors.black),
               ),
             ),
@@ -95,7 +98,10 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
     double upperLimit = _calculateUpperLimit();
 
     if (bid < lowerLimit || bid > upperLimit) {
-      return 'Bid must be between ETB ${lowerLimit.toStringAsFixed(2)}\nand ETB ${upperLimit.toStringAsFixed(2)}';
+      final strings = AppLocalizations.of(context)!;
+      return '${strings.bidMustBetween} ETB '
+          '${lowerLimit.toStringAsFixed(2)} and ETB '
+          '${upperLimit.toStringAsFixed(2)}';
     }
     return null;
   }
@@ -110,6 +116,7 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return ElevatedButton(
       style: ElevatedButton.styleFrom(
         backgroundColor: Colors.black54,
@@ -120,8 +127,8 @@ class _BidDialogWidgetState extends State<BidDialogWidget> {
       onPressed: () => _showBidDialog(context),
       child: Text(
         _enteredBidAmount == null || _validateBidAmount() != null
-            ? "Set Bid"
-            : 'Bid: ETB $_enteredBidAmount',
+            ? strings.setBid
+            : '${strings.bidLabel}: ETB $_enteredBidAmount',
         style: const TextStyle(color: Colors.white),
       ),
     );

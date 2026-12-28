@@ -6,6 +6,7 @@ import 'package:driver_app/pages/profileUpdation/driving_license_update_screen.d
 import 'package:driver_app/pages/profileUpdation/selfie_with_cninc_update_screen.dart';
 import 'package:driver_app/pages/profileUpdation/vehicle_info_update_screen.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import '../../l10n/app_localizations.dart';
 
 class DriverMainInfo extends StatefulWidget {
   @override
@@ -33,13 +34,18 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(builder: (context, provider, child) {
 
       return Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'Profile Updation',
-            style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600, fontSize: 16),
+          title: Text(
+            strings.profileUpdating,
+            style: const TextStyle(
+              color: Colors.black,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
           ),
           centerTitle: true,
         ),
@@ -48,7 +54,7 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text("Wait fetching your record..."),
+                    Text(strings.waitFetchingRecord),
                     SizedBox(height: 12,),
                     CircularProgressIndicator(
                       color: Colors.black,
@@ -85,8 +91,8 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
                           itemBuilder: (context, index) {
                             if (index == 0) {
                               return _buildListTile(
-                                title: 'Basic info',
-                                subtitle: 'Your basic information',
+                                title: strings.basicInfoTitle,
+                                subtitle: strings.yourBasicInfo,
                                 onTap: () async {
                                   await Navigator.push(
                                     context,
@@ -99,8 +105,8 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
                               );
                             } else if (index == 1) {
                               return _buildListTile(
-                                title: 'Kebele ID (የቀበሌ መታወቂያ)',
-                                subtitle: 'Enter Kebele / National ID details and photos',
+                                title: strings.kebeleIdTitle,
+                                subtitle: strings.enterKebeleDetails,
                                 onTap: () async {
                                   await Navigator.push(
                                     context,
@@ -113,8 +119,8 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
                               );
                             } else if (index == 2) {
                               return _buildListTile(
-                                title: 'Selfie with Kebele ID (የራስ ፎቶ ከመታወቂያ ጋር)',
-                                subtitle: 'Take a photo holding your Kebele ID',
+                                title: strings.selfieWithIdTitle,
+                                subtitle: strings.takeSelfieWithId,
                                 onTap: () async {
                                   await Navigator.push(
                                     context,
@@ -127,9 +133,8 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
                               );
                             } else if (index == 3) {
                               return _buildListTile(
-                                title: 'Driving License Info',
-                                subtitle:
-                                    'Enter driving license number and images',
+                                title: strings.drivingLicenseInfoTitle,
+                                subtitle: strings.enterDrivingLicenseDetails,
                                 onTap: () async {
                                   await Navigator.push(
                                     context,
@@ -142,8 +147,8 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
                               );
                             } else {
                               return _buildListTile(
-                                title: 'Vehicle Info',
-                                subtitle: 'Enter vehicle details and images',
+                                title: strings.vehicleInfoTitle,
+                                subtitle: strings.enterVehicleDetails,
                                 onTap: () async {
                                   await Navigator.push(
                                     context,

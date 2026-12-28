@@ -1,13 +1,10 @@
 import 'package:country_picker/country_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/methods/common_method.dart';
 import 'package:driver_app/pages/dashboard.dart';
 import 'package:driver_app/pages/driverRegistration/driver_registration.dart';
 import 'package:driver_app/widgets/blocked_screen.dart';
-import 'package:driver_app/widgets/loading_dialog.dart';
 
 import '../../providers/auth_provider.dart';
 
@@ -322,29 +319,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(
                   height: 15,
                 ),
-                Container(
-                  width: MediaQuery.of(context).size.width * 0.9,
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.amber.shade700, width: 1.5),
-                  ),
-                  child: TextButton.icon(
-                    onPressed: () => startDemoSession(),
-                    icon: const Icon(Icons.flash_on, color: Colors.deepOrange),
-                    label: const Text(
-                      "⚡ Quick Demo Login / ፈጣን ሙከራ (1-Tap)",
-                      style: TextStyle(
-                        color: Colors.black87,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(
-                  height: 15,
-                ),
                 const Text(
                   "By proceeding, you consent to get calls, WhatsApp or SMS messages, including by automated means, from Debre Markos Smart Meter Taxi to the number provided.",
                   textAlign: TextAlign.center,
@@ -397,72 +371,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       context: context,
       phoneNumber: fullPhoneNumber,
     );
-  }
-
-  void startDemoSession() async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => const LoadingDialog(messageText: "Starting Demo Driver Session..."),
-    );
-    try {
-      UserCredential cred;
-      try {
-        cred = await FirebaseAuth.instance.signInAnonymously();
-      } catch (_) {
-        try {
-          cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
-            email: "demo.driver@debremarkos.com",
-            password: "password123456",
-          );
-        } catch (_) {
-          cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-            email: "demo.driver@debremarkos.com",
-            password: "password123456",
-          );
-        }
-      }
-
-      DatabaseReference driverRef =
-          FirebaseDatabase.instance.ref().child("drivers").child(cred.user!.uid);
-      await driverRef.update({
-        "id": cred.user!.uid,
-        "name": "Demo Driver (አሽከርካሪ)",
-        "firstName": "Demo",
-        "secondName": "Driver",
-        "phone": "+251911000000",
-        "email": "demo.driver@debremarkos.com",
-        "blockStatus": "no",
-        "address": "Debre Markos, Menelik Square",
-        "earnings": "0",
-        "driverRattings": "5",
-        "vehicleInfo": {
-          "brand": "Bajaj RE / ባጃጅ",
-          "color": "Blue",
-          "productionYear": "2024",
-          "type": "Bajaj",
-          "registrationPlateNumber": "3-AA-12345",
-        },
-        "car_details": {
-          "car_color": "Blue",
-          "car_model": "Bajaj RE / ባጃጅ",
-          "car_number": "3-AA-12345",
-          "type": "Bajaj"
-        }
-      });
-
-      if (!mounted) return;
-      Navigator.pop(context);
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const Dashboard()),
-        (route) => false,
-      );
-    } catch (err) {
-      if (!mounted) return;
-      Navigator.pop(context);
-      commonMethods.displaySnackBar("Demo error: ${err.toString()}", context);
-    }
   }
 
   void navigate({required bool isSingedIn}) {

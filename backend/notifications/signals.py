@@ -122,22 +122,6 @@ def notify_on_trip_status_change(sender, instance, created, **kwargs):
                 }
             )
             
-            # Notify driver about payment
-            if trip.driver:
-                payment_notification = NotificationTemplates.payment_received(
-                    amount_etb=trip.fare_amount_etb,
-                    payment_method=trip.payment_method
-                )
-                fcm_service.send_to_user(
-                    user=trip.driver.user,
-                    title=payment_notification['title'],
-                    body=payment_notification['body'],
-                    data={
-                        'trip_id': str(trip.id),
-                        'type': 'payment_received',
-                        'amount': str(trip.fare_amount_etb)
-                    }
-                )
         
         # 6. TRIP CANCELLED → Notify other party
         elif trip.status == 'cancelled':
@@ -183,8 +167,33 @@ def track_status_change(sender, instance, **kwargs):
             old_instance = Trip.objects.get(pk=instance.pk)
             if old_instance.status != instance.status:
                 instance._status_changed = True
+            if old_instance.payment_status != instance.payment_status:
+                instance._payment_status_changed = True
         except Trip.DoesNotExist:
             pass
+
+
+@receiver(post_save, sender=Trip)
+def notify_driver_on_payment_confirmation(sender, instance, created, **kwargs):
+    if created or not hasattr(instance, '_payment_status_changed'):
+        return
+    if instance.payment_status != 'paid' or not instance.driver:
+        return
+
+    notification = NotificationTemplates.payment_received(
+        amount_etb=instance.fare_amount_etb,
+        payment_method=instance.payment_method,
+    )
+    fcm_service.send_to_user(
+        user=instance.driver.user,
+        title=notification['title'],
+        body=notification['body'],
+        data={
+            'trip_id': str(instance.id),
+            'type': 'payment_received',
+            'amount': str(instance.fare_amount_etb),
+        },
+    )
 
 
 @receiver(post_save, sender=Rating)

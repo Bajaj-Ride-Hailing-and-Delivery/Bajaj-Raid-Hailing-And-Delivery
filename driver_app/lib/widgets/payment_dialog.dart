@@ -1,7 +1,4 @@
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
-import 'package:driver_app/methods/common_method.dart';
 
 class PaymentDialog extends StatefulWidget {
   final String fareAmount;
@@ -16,8 +13,6 @@ class PaymentDialog extends StatefulWidget {
 }
 
 class _PaymentDialogState extends State<PaymentDialog> {
-  CommonMethods cMethods = CommonMethods();
-
   @override
   Widget build(BuildContext context) {
     return Dialog(
@@ -80,23 +75,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
             ),
             ElevatedButton(
               onPressed: () {
-                try {
-                  final user = FirebaseAuth.instance.currentUser;
-                  if (user != null) {
-                    FirebaseDatabase.instance
-                        .ref()
-                        .child("drivers")
-                        .child(user.uid)
-                        .child("newTripStatus")
-                        .set("waiting");
-                  }
-                } catch (_) {}
-
                 Navigator.pop(context);
-                Navigator.pop(context);
-                cMethods.turnOnLocationUpdatesForHomePage();
-
-                //Restart.restartApp();
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.black,

@@ -4,6 +4,7 @@ import 'package:driver_app/pages/profileUpdation/vehicleUpdation/driver_car_imag
 import 'package:driver_app/pages/profileUpdation/vehicleUpdation/vehicle_baisc_info_update_screen.dart';
 import 'package:driver_app/pages/profileUpdation/vehicleUpdation/vehicle_registration_update_screen.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import '../../l10n/app_localizations.dart';
 
 class VehicleInfoUpdateScreen extends StatefulWidget {
   const VehicleInfoUpdateScreen({super.key});
@@ -16,12 +17,16 @@ class VehicleInfoUpdateScreen extends StatefulWidget {
 class _VehicleInfoUpdateScreenState extends State<VehicleInfoUpdateScreen> {
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'Vehicle Info',
-            style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600),
+          title: Text(
+            strings.vehicleInfoTitle,
+            style: const TextStyle(
+              color: Colors.black,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           centerTitle: true,
           backgroundColor: Colors.white,
@@ -59,9 +64,8 @@ class _VehicleInfoUpdateScreenState extends State<VehicleInfoUpdateScreen> {
                       switch (index) {
                         case 0:
                           return _buildListTile(
-                            title: 'Basic Vehicle Info',
-                            subtitle:
-                                'Enter vehicle type, brand name, registration number',
+                            title: strings.vehicleInfoTitle,
+                            subtitle: strings.enterVehicleDetails,
                             onTap: () async {
                               await Navigator.push(
                                 context,
@@ -74,8 +78,8 @@ class _VehicleInfoUpdateScreenState extends State<VehicleInfoUpdateScreen> {
                           );
                         case 1:
                           return _buildListTile(
-                            title: 'Vehicle Picture',
-                            subtitle: 'Upload your vehicle picture',
+                            title: strings.vehiclePictureTitle,
+                            subtitle: strings.vehiclePictureInstructions,
                             onTap: () async {
                               await Navigator.push(
                                 context,
@@ -88,9 +92,8 @@ class _VehicleInfoUpdateScreenState extends State<VehicleInfoUpdateScreen> {
                           );
                         case 2:
                           return _buildListTile(
-                            title: 'Certificate Of Vehicle Registration',
-                            subtitle:
-                                'Upload registration certificate images of your vehicle',
+                            title: strings.registrationCertificateTitle,
+                            subtitle: strings.uploadRegistrationCertificate,
                             onTap: () async {
                               await Navigator.push(
                                 context,

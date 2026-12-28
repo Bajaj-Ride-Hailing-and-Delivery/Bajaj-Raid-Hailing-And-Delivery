@@ -17,7 +17,8 @@ import {
   Globe,
   TrendingUp,
   Settings,
-  Bell
+  Bell,
+  ClipboardCheck,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { name: "Notifications", am: "ማሳወቂያዎች", href: "/notifications", icon: Bell },
   { name: "Live City Map", am: "የከተማ ካርታ", href: "/map", icon: Map },
   { name: "Drivers & Fleet", am: "አሽከርካሪዎች", href: "/drivers", icon: Car },
+  { name: "Cancellation Reviews", am: "የስረዛ ግምገማ", href: "/cancellation-reviews", icon: ClipboardCheck },
   { name: "Passengers", am: "ተሳፋሪዎች", href: "/passengers", icon: Users },
   { name: "Trips & Deliveries", am: "የጉዞ መዝገብ", href: "/trips", icon: Compass },
   { name: "Demand Heatmap", am: "የፍላጎት ካርታ", href: "/heatmap", icon: Flame },

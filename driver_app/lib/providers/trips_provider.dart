@@ -1,71 +1,36 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
+
+import '../services/api_service.dart';
 
 class TripProvider with ChangeNotifier {
-  String currentDriverTotalTripsCompleted = "";
+  String currentDriverTotalTripsCompleted = '0';
   bool isLoading = true;
+  String? errorMessage;
   List<Map<String, dynamic>> completedTrips = [];
 
-  // Method to fetch the total trips completed by the current driver
-  Future<void> getCurrentDriverTotalNumberOfTripsCompleted() async {
+  Future<void> _loadCompletedTrips() async {
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
     try {
-      isLoading = true;
-      notifyListeners();
-      DatabaseReference tripRequestsRef =
-          FirebaseDatabase.instance.ref().child("tripRequest");
-
-      final snapshot = await tripRequestsRef.once();
-      if (snapshot.snapshot.value != null) {
-        Map<dynamic, dynamic> allTripsMap = snapshot.snapshot.value as Map;
-        List<String> tripsCompletedByCurrentDriver = [];
-
-        allTripsMap.forEach((key, value) {
-          if (value["status"] == "ended" &&
-              value["driverId"] == FirebaseAuth.instance.currentUser!.uid) {
-            tripsCompletedByCurrentDriver.add(key);
-          }
-        });
-
-        currentDriverTotalTripsCompleted =
-            tripsCompletedByCurrentDriver.length.toString();
-      } else {
-        currentDriverTotalTripsCompleted = "0";
-      }
+      final trips = await ApiService.getTripHistory();
+      completedTrips = trips
+          .whereType<Map<String, dynamic>>()
+          .where((trip) => trip['status'] == 'completed')
+          .toList();
+      currentDriverTotalTripsCompleted = completedTrips.length.toString();
     } catch (error) {
-      print("Error fetching trips: $error");
+      debugPrint('Error loading trip history from Django: $error');
+      errorMessage =
+          'Could not load trip history. Check your connection and try again.';
     } finally {
       isLoading = false;
       notifyListeners();
     }
   }
 
-  // Method to fetch completed trips
-  Future<void> getCompletedTrips() async {
-    try {
-      isLoading = true;
-      notifyListeners();
+  Future<void> getCurrentDriverTotalNumberOfTripsCompleted() =>
+      _loadCompletedTrips();
 
-      DatabaseReference tripRequestsRef =
-          FirebaseDatabase.instance.ref().child("tripRequest");
-
-      final snapshot = await tripRequestsRef.once();
-      if (snapshot.snapshot.value != null) {
-        Map<dynamic, dynamic> allTripsMap = snapshot.snapshot.value as Map;
-
-        completedTrips = [];
-        allTripsMap.forEach((key, value) {
-          if (value["status"] == "ended" &&
-              value["driverId"] == FirebaseAuth.instance.currentUser!.uid) {
-            completedTrips.add({"key": key, ...value});
-          }
-        });
-      }
-    } catch (error) {
-      print("Error fetching completed trips: $error");
-    } finally {
-      isLoading = false;
-      notifyListeners();
-    }
-  }
+  Future<void> getCompletedTrips() => _loadCompletedTrips();
 }

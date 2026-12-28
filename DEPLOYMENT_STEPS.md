@@ -1,46 +1,50 @@
-# 🚀 Smart Bajaj - Complete Deployment Guide
+# Smart Bajaj - Deployment and Completion Guide
 
-> **Deployment status:** This guide describes intended setup, not proof that the services have been deployed or tested. `backend/render.yaml` defines the backend, a temporary free PostgreSQL database, and three scheduled jobs. Free PostgreSQL expires, and Render Cron services use paid compute plans; choose a persistent database and review pricing before production use.
+> **Current API:** `https://bajaj-raid-hailing-and-delivery.onrender.com`. Earlier Render logs showed the web service live and migrations applied, but that alone does not verify Firebase rules, persistent storage, cron jobs, admin security, or mobile flows.
 
-## Required production setup (updated)
+## Required before inviting real users
 
-1. Confirm the GitHub branch you deploy contains the Bajaj project, then create a Render Blueprint from `backend/render.yaml`. Set `CORS_ALLOWED_ORIGINS` when prompted to the exact HTTPS origin(s) of the deployed admin dashboard.
-2. Upload the Firebase Admin service-account JSON as a Render **Secret File** named `firebase-service-account.json` for both `bajaj-backend` and `bajaj-maintenance-reminders`. The configured path is `/etc/secrets/firebase-service-account.json`. Never commit this file.
-3. Configure `DJANGO_ALLOWED_HOSTS` to include the actual API hostname and any custom API domains. Keep `DJANGO_DEBUG=False`.
-4. After the backend is deployed, create the initial admin from the Render Shell. In the backend service's environment settings, temporarily set `DJANGO_ADMIN_USERNAME`, `DJANGO_ADMIN_EMAIL`, and a strong `DJANGO_ADMIN_PASSWORD`; run `python manage.py create_admin`, then remove the password environment variable. The command no longer prints or uses a default password.
-5. Apply/check migrations and test Firebase sign-in exchange, admin login, driver approval, and one example of each scheduled job in staging before inviting real users.
+1. Deploy the latest changes to the existing Render service. Do not create another service or sync a Blueprint until you confirm whether its database and Cron jobs already exist.
+2. Confirm the existing service's `DATABASE_URL` points to persistent PostgreSQL with backups. The checked-in Blueprint currently defines a free, temporary database.
+3. Confirm the build log reports **158 landmarks seeded**. The backend dataset is now packaged at `backend/gis_routing/data/debre_markos_landmarks.json`; the seeder no longer depends on the old parent folder or creates demo accounts.
+4. Set `DJANGO_ADMIN_USERNAME`, `DJANGO_ADMIN_EMAIL`, and a strong `DJANGO_ADMIN_PASSWORD` in the Render web service environment. In the Render Shell, run:
 
-The Blueprint's free database is only for a temporary test deployment; replace its plan with a persistent paid database before storing real user or trip data.
+   ```bash
+   python manage.py create_admin --reset-existing-password
+   python manage.py retire_demo_accounts --keep-username YOUR_ADMIN_USERNAME
+   ```
+
+   Replace `YOUR_ADMIN_USERNAME` with the configured username. Remove the temporary password environment variable after success. Do not use the old demo passwords.
+5. Keep the Firebase Secret File named `firebase-service-account.json` and `FIREBASE_SERVICE_ACCOUNT_KEY=/etc/secrets/firebase-service-account.json` on the web service. The rules in `firebase/database.rules.json` are written for the current `/users`, `/drivers`, and `/onlineDrivers` client paths, but have not yet passed the Firebase Rules Emulator workflow. **Do not deploy them to production until that workflow passes and the mobile path behavior has been checked.** Never commit the service-account JSON.
+6. After shipping app versions without the public demo-login buttons, remove any demo-only Firebase Authentication users created by older app versions.
+7. Confirm the driver-offline, scheduled-trip, and maintenance-reminder Cron jobs exist and run in Render. The Blueprint's Cron services use paid compute; review costs before creating them. Maintenance reminders also require the Firebase Secret File.
+8. Set `DJANGO_ALLOWED_HOSTS` to the actual Render hostname and any custom API domains, keep `DJANGO_DEBUG=False`, and set `CORS_ALLOWED_ORIGINS` to exact HTTPS dashboard origins.
+9. Only then test login, trips, driver location, FCM, and scheduled jobs with staging accounts and physical Android devices or a cloud build. Do not run Flutter builds or emulators on the low-RAM computer.
+
+The existing Render service was configured manually in logs shared on Dec 26, 2026; its Python version and build command differed from the checked-in Blueprint. Review the live settings before syncing a Blueprint, which could create duplicate resources and paid Cron jobs.
 
 ## ✅ What's Ready
 
 ### Backend (Django REST API)
-- ✅ All database models fixed (10 gaps)
-- ✅ All endpoints implemented (6 new endpoints)
-- ✅ Migrations generated (ready to apply)
-- ✅ Deployment files created:
-  - `backend/build.sh` (build script)
-  - `backend/render.yaml` (Render config)
-  - `backend/.env.production` (production template)
+- Backend models and endpoints for the documented features are present.
+- Render logs previously showed migrations applied and the service live.
+- Portable landmark seeding and demo-account handling have been corrected in source; these changes still need to be deployed and confirmed in Render logs.
 
 ### Flutter Apps
-- ✅ Passenger app: 33 files, Firebase + Django hybrid
-- ✅ Driver app: 56 files, Firebase + Django hybrid
-- ✅ Firebase config (google-services.json) copied
-- ✅ API service layer implemented for both apps
+- Passenger and driver apps are present and have Django API service methods.
+- Complete feature flows have not yet been verified on devices; localization files alone do not confirm full Amharic UI coverage.
 
 ---
 
 ## 📋 Deployment Checklist
 
-### 1️⃣ Deploy Backend to Render.com (30 minutes)
+### 1️⃣ Update the existing Render backend
 
-The recommended path is to create a **Blueprint** from
-`backend/render.yaml` in the dedicated Bajaj repository.
-It creates the web service, a temporary free Postgres database, and three cron
-jobs. Review the plan costs and database expiration before confirming. The
-manual setup below is an alternative; if used, create equivalent Cron jobs and
-provide the same secure environment variables.
+The API is already live. Deploy to the existing service rather than creating a
+duplicate. Before changing settings, confirm its database, hostname, build
+command, and whether its Cron jobs already exist. `backend/render.yaml` is a
+template that declares a temporary free database and paid Cron services; do not
+sync it blindly into a live account.
 
 #### A. Create Database (Choose one):
 
@@ -55,7 +59,7 @@ provide the same secure environment variables.
 
 **Option B: Render PostgreSQL**
 1. Render Dashboard → New + → PostgreSQL
-2. Name: `bajaj-db`, Region: Oregon, Plan: Free
+2. Name: `bajaj-db`, Region: Oregon; choose a persistent plan for production
 3. Copy Internal Database URL
 
 #### B. Confirm the correct code is on GitHub
@@ -66,26 +70,17 @@ the older project and unrelated files.
 
 #### C. Deploy on Render.com
 
-1. **Go to Render Dashboard:** https://dashboard.render.com
-2. Click **"New +"** → **"Web Service"**
-3. Connect GitHub repository
-4. Configure:
-   - **Name:** `bajaj-backend`
-   - **Region:** Oregon (Free)
-   - **Branch:** `main`
-   - **Root Directory:** `backend`
-   - **Environment:** Python 3
-   - **Build Command:** `./build.sh`
-   - **Start Command:** `gunicorn config.wsgi:application`
-   - **Plan:** Free
+1. Open the existing Bajaj service in the Render Dashboard.
+2. Verify the repository is `Bajaj-Ride-Hailing-and-Delivery/Bajaj-Raid-Hailing-And-Delivery`, branch `main`.
+3. Keep **Root Directory** as `backend`; use **Build Command** `./build.sh` and **Start Command** `gunicorn config.wsgi:application`.
 
-5. **Add Environment Variables:**
+4. **Confirm Environment Variables:**
    ```
-   DJANGO_SECRET_KEY=<click "Generate">
+   DJANGO_SECRET_KEY=<configured secret>
    DJANGO_DEBUG=False
-   DJANGO_ALLOWED_HOSTS=bajaj-backend.onrender.com
+   DJANGO_ALLOWED_HOSTS=bajaj-raid-hailing-and-delivery.onrender.com
    CORS_ALLOWED_ORIGINS=https://your-admin-dashboard-domain
-   DATABASE_URL=<paste_your_database_url>
+   DATABASE_URL=<persistent_database_url>
    PYTHON_VERSION=3.12.0
    WEB_CONCURRENCY=2
    ```
@@ -93,18 +88,16 @@ the older project and unrelated files.
    maintenance-reminder Cron job; set its path with
    `FIREBASE_SERVICE_ACCOUNT_KEY=/etc/secrets/firebase-service-account.json`.
 
-6. Click **"Create Web Service"**
-7. Wait for deployment (~5-10 minutes)
-8. Your backend will be live at: `https://bajaj-backend.onrender.com`
+5. Save and deploy. The existing backend URL is `https://bajaj-raid-hailing-and-delivery.onrender.com`.
 
 #### D. Test Backend API
 
 ```bash
 # Health check
-curl https://bajaj-backend.onrender.com/api/
+curl https://bajaj-raid-hailing-and-delivery.onrender.com/
 
 # Test registration
-curl -X POST https://bajaj-backend.onrender.com/api/auth/register/ \
+curl -X POST https://bajaj-raid-hailing-and-delivery.onrender.com/api/auth/register/ \
   -H "Content-Type: application/json" \
   -d '{"username":"testdriver","phone_number":"+251912345678","password":"test123","full_name":"Test Driver","role":"driver"}'
 ```
@@ -113,21 +106,9 @@ curl -X POST https://bajaj-backend.onrender.com/api/auth/register/ \
 
 ### 2️⃣ Update Flutter Apps API URLs (5 minutes)
 
-Once backend is deployed, update API base URLs:
-
-**File 1:** `passenger_app/lib/services/api_service.dart`
-```dart
-// Change from:
-static const String baseUrl = 'https://bajaj-raid-hailing-and-delivery.onrender.com/api';
-
-// To your actual Render URL:
-static const String baseUrl = 'https://bajaj-backend.onrender.com/api';
-```
-
-**File 2:** `driver_app/lib/services/api_service.dart`
-```dart
-static const String baseUrl = 'https://bajaj-backend.onrender.com/api';
-```
+Both apps currently use
+`https://bajaj-raid-hailing-and-delivery.onrender.com/api`. Change this only if
+the backend hostname actually changes.
 
 ---
 
@@ -167,9 +148,10 @@ flutter run
 
 ---
 
-### 4️⃣ Configure Firebase (Already Done ✅)
+### 4️⃣ Configure and secure Firebase
 
-- ✅ `google-services.json` copied to both apps
+- Confirm Android client configuration and Admin SDK key belong to the same Firebase project.
+- Publish `firebase/database.rules.json` in Firebase Console and verify the active rules.
 - ⚠️ For iOS builds, also add `GoogleService-Info.plist`
 
 **Firebase Features Used:**
@@ -225,12 +207,9 @@ vercel --prod
 
 ## 📊 Database Migrations Status
 
-**Generated (not yet applied):**
-- `users/migrations/0004_*.py` - fcm_token, emergency_contact, vehicle_photo, suspended
-- `trips/migrations/0005_*.py` - road adjustment fields, fare_estimate, cancelled_by
-- `gis_routing/migrations/0002_*.py` - nearest_junction FK
-
-**Will apply automatically on first Render deployment** via `build.sh`
+The Render logs shared on Dec 26, 2026 reported “No migrations to apply.” The
+next deployment should still run `build.sh` and report the packaged landmarks
+seeded successfully.
 
 ---
 
@@ -270,7 +249,7 @@ admin dashboard in Render.
 ### Passenger App
 - [ ] Phone OTP login
 - [ ] Google Sign-In
-- [ ] Demo login
+- [ ] Confirm the retired demo accounts cannot log in
 - [ ] Landmark search with autocomplete
 - [ ] Fare estimation before booking
 - [ ] Trip request

@@ -1,5 +1,11 @@
 # Firebase Service Account Setup Guide
 
+> **Security incident action required:** A Firebase service-account key was
+> previously embedded in passenger-app source and the file was removed, but the
+> key remains in Git history. Revoke that old key in Google Cloud IAM before
+> issuing or deploying a replacement. Do not reuse it or commit the replacement
+> JSON. Rotate credentials before pushing any branch containing the cleanup.
+
 ## Quick Start: Get Your Firebase Service Account Key
 
 ### **Method 1: Firebase Console (Easiest)**
@@ -17,7 +23,7 @@
 #### Step 3: Generate Private Key
 1. Scroll down to **Firebase Admin SDK** section
 2. Select **Python** as the language
-3. Click **Generate New Private Key** button
+3. Confirm the previously exposed key is revoked, then click **Generate New Private Key** button
 4. Click **Generate Key** in the confirmation dialog
 5. Save the downloaded JSON file (e.g., `bajajridehailing-firebase-adminsdk-xxxxx.json`)
 
@@ -72,7 +78,7 @@ else:
   "type": "service_account",
   "project_id": "bajajridehailing-xxxxx",
   "private_key_id": "abc123...",
-  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----\n",
+  "private_key": "<REDACTED: provide via secret manager>",
   "client_email": "firebase-adminsdk-xxxxx@bajajridehailing.iam.gserviceaccount.com",
   "client_id": "123456789...",
   "auth_uri": "https://accounts.google.com/o/oauth2/auth",
@@ -141,6 +147,9 @@ The Blueprint sets `FIREBASE_SERVICE_ACCOUNT_KEY` to:
 Do not paste the JSON into GitHub, a regular environment variable, or chat. The
 Firebase ID-token exchange and push notifications will not work until this
 secret file is configured for the relevant service.
+After revoking the exposed key, configure the replacement only as a Render
+Secret File. Verify the service-account project ID matches the Firebase project
+used by both mobile apps.
 
 ---
 

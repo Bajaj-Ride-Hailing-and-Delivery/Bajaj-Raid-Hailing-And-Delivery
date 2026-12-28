@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
+import '../../l10n/app_localizations.dart';
+
 class SelfieScreen extends StatefulWidget {
   const SelfieScreen({super.key});
 
@@ -14,18 +16,21 @@ class SelfieScreen extends StatefulWidget {
 class _SelfieScreenState extends State<SelfieScreen> {
   @override
   Widget build(BuildContext context) {
-
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Selfie With Kebele ID'),
+          title: Text(strings.selfieWithIdTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -37,11 +42,10 @@ class _SelfieScreenState extends State<SelfieScreen> {
               children: [
                 _buildImagePicker(
                     context,
-                    'ID Confirmation',
+                    strings.selfieWithIdTitle,
                     registrationProvider.cnicWithSelfieImage,
                     registrationProvider.pickCnincImageWithSelfie,
-                    'Bring your Kebele / National ID in front of you and take a photo as an example. The photo should clearly show your face and ID card in good lighting.'
-                    ),
+                    strings.selfieWithIdInstructions),
                 const SizedBox(height: 16),
 
                 SizedBox(
@@ -64,8 +68,10 @@ class _SelfieScreenState extends State<SelfieScreen> {
                               ? Colors.green
                               : Colors.grey,
                     ),
-                    child: const Text('Done',
-                        style: TextStyle(color: Colors.white)),
+                    child: Text(
+                      strings.done,
+                      style: const TextStyle(color: Colors.white),
+                    ),
                   ),
                 ),
               ],
@@ -110,9 +116,9 @@ class _SelfieScreenState extends State<SelfieScreen> {
             child: TextButton.icon(
               onPressed: onPressed,
               icon: const Icon(Icons.camera_alt, color: Colors.black87),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                AppLocalizations.of(context)!.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),

@@ -1,7 +1,29 @@
+from io import StringIO
+
 from rest_framework.test import APITestCase
 from rest_framework import status
+from django.core.management import call_command
+from django.test import TestCase
+from users.models import User
 from gis_routing.models import Landmark, Junction, RoadSegment, RoadClass
 from trips.models import Tariff
+
+
+class SeedDataCommandTests(TestCase):
+    def test_loads_packaged_landmarks_without_creating_or_resetting_demo_users(self):
+        admin = User.objects.create_superuser(
+            username='admin',
+            email='admin@example.com',
+            password='Existing!Admin-29',
+        )
+
+        call_command('seed_data', stdout=StringIO())
+
+        self.assertEqual(Landmark.objects.count(), 158)
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password('Existing!Admin-29'))
+        self.assertFalse(User.objects.filter(username__in=('passenger', 'driver')).exists())
+
 
 class GISRoutingTests(APITestCase):
 

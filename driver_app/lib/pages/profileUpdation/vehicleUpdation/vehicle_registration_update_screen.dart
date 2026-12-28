@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/pages/profileUpdation/cninc_update_screen.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../../providers/registration_provider.dart';
 
 class VehicleRegistrationUpdateScreen extends StatefulWidget {
@@ -20,12 +21,13 @@ class _VehicleRegistrationUpdateScreenState
   final _formKey = GlobalKey<FormState>();
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'Vehicle Registration Certificate',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          title: Text(
+            strings.registrationCertificateTitle,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
           centerTitle: true,
           actions: [
@@ -33,7 +35,10 @@ class _VehicleRegistrationUpdateScreenState
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -48,7 +53,7 @@ class _VehicleRegistrationUpdateScreenState
                   // CNIC Front Side Upload
                   _buildImagePickerFront(
                       context,
-                      'Vehicle Certificate (Front Side)',
+                      strings.vehicleCertificateFront,
                       registrationProvider.vehicleRegistrationFrontImage,
                       () => registrationProvider
                           .pickAndCropVehicleRegistrationImages(true)),
@@ -57,7 +62,7 @@ class _VehicleRegistrationUpdateScreenState
                   // CNIC Back Side Upload
                   _buildImagePickerBack(
                       context,
-                      'Vehicle Certificate (Back Side)',
+                      strings.vehicleCertificateBack,
                       registrationProvider.vehicleRegistrationBackImage,
                       () => registrationProvider
                           .pickAndCropVehicleRegistrationImages(false)),
@@ -81,8 +86,7 @@ class _VehicleRegistrationUpdateScreenState
                                   await registrationProvider
                                       .updateVehicleRegistraionImages(context);
                                   commonMethods.displaySnackBar(
-                                      "Vehicle registration certificate images update",
-                                      context);
+                                      strings.dataUpdated, context);
                                 } catch (e) {
                                   print("Error while saving data: $e");
                                 } finally {}
@@ -103,8 +107,10 @@ class _VehicleRegistrationUpdateScreenState
                           ? const CircularProgressIndicator(
                               color: Colors.black,
                             )
-                          : const Text('Update',
-                              style: TextStyle(color: Colors.white)),
+                          : Text(
+                              strings.updateAction,
+                              style: const TextStyle(color: Colors.white),
+                            ),
                     ),
                   ),
                 ],
@@ -119,6 +125,7 @@ class _VehicleRegistrationUpdateScreenState
 
 Widget _buildImagePickerFront(BuildContext context, String label,
     XFile? imageFile, VoidCallback onPressed) {
+  final strings = AppLocalizations.of(context)!;
   return Container(
     decoration: BoxDecoration(
       border: Border.all(color: Colors.black12),
@@ -155,9 +162,9 @@ Widget _buildImagePickerFront(BuildContext context, String label,
               Icons.camera_alt,
               color: Colors.black87,
             ),
-            label: const Text(
-              'Add a photo',
-              style: TextStyle(color: Colors.black87),
+            label: Text(
+              strings.addPhoto,
+              style: const TextStyle(color: Colors.black87),
             ),
           ),
         ),
@@ -171,6 +178,7 @@ Widget _buildImagePickerFront(BuildContext context, String label,
 
 Widget _buildImagePickerBack(BuildContext context, String label,
     XFile? imageFile, VoidCallback onPressed) {
+  final strings = AppLocalizations.of(context)!;
   return Container(
     decoration: BoxDecoration(
       border: Border.all(color: Colors.black12),
@@ -203,9 +211,9 @@ Widget _buildImagePickerBack(BuildContext context, String label,
               Icons.camera_alt,
               color: Colors.black87,
             ),
-            label: const Text(
-              'Add a photo',
-              style: TextStyle(color: Colors.black87),
+            label: Text(
+              strings.addPhoto,
+              style: const TextStyle(color: Colors.black87),
             ),
           ),
         ),

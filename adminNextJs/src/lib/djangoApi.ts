@@ -84,6 +84,26 @@ export const djangoApi = {
     return res.json();
   },
 
+  async getCancellationReviews() {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE_URL}/trips/admin/cancellation-reviews/`, { headers });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load cancellation reviews');
+    return data.reviews ?? [];
+  },
+
+  async resolveCancellationReview(userId: string, action: 'clear' | 'suspend', note: string) {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE_URL}/trips/admin/cancellation-reviews/${userId}/resolve/`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action, note })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to resolve cancellation review');
+    return data;
+  },
+
   // Master Trip Logs
   async getTripLogs(statusFilter?: string, search?: string) {
     const headers = await getHeaders();

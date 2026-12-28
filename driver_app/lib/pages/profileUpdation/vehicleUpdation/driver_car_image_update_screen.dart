@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/pages/profileUpdation/cninc_update_screen.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../../providers/registration_provider.dart';
 
 class DriverCarImageUpdateScreeen extends StatefulWidget {
@@ -19,17 +20,21 @@ class _DriverCarImageUpdateScreeenState
     extends State<DriverCarImageUpdateScreeen> {
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Vehicle Pitcure'),
+          title: Text(strings.vehiclePictureTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -41,7 +46,7 @@ class _DriverCarImageUpdateScreeenState
               children: [
                 _buildImagePicker(
                   context,
-                  'Photo of your vehicle',
+                  strings.vehiclePictureInstructions,
                   registrationProvider.vehicleImage,
                   registrationProvider.pickVehicleImageFromCamera,
                   // Pick image when button is pressed
@@ -60,7 +65,7 @@ class _DriverCarImageUpdateScreeenState
                               await registrationProvider
                                   .updateVehicleImage(context);
                               commonMethods.displaySnackBar(
-                                  "Vehicle image has been updated", context);
+                                  strings.dataUpdated, context);
                             } catch (e) {
                               print("Error while saving data: $e");
                             } finally {}
@@ -75,8 +80,10 @@ class _DriverCarImageUpdateScreeenState
                         ? const CircularProgressIndicator(
                             color: Colors.black,
                           )
-                        : const Text('Done',
-                            style: TextStyle(color: Colors.white)),
+                        : Text(
+                            strings.done,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                   ),
                 ),
               ],
@@ -89,6 +96,7 @@ class _DriverCarImageUpdateScreeenState
 
   Widget _buildImagePicker(BuildContext context, String label, XFile? imageFile,
       VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -121,9 +129,9 @@ class _DriverCarImageUpdateScreeenState
             child: TextButton.icon(
               onPressed: onPressed,
               icon: const Icon(Icons.camera_alt, color: Colors.black87),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),

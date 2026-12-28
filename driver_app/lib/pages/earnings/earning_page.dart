@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../../providers/registration_provider.dart';
+import '../../l10n/app_localizations.dart';
+import '../../services/api_service.dart';
 
 class EarningsPage extends StatefulWidget {
   const EarningsPage({super.key});
@@ -11,72 +11,153 @@ class EarningsPage extends StatefulWidget {
 }
 
 class _EarningsPageState extends State<EarningsPage> {
+  late Future<Map<String, dynamic>> _earningsFuture;
+
   @override
   void initState() {
     super.initState();
-    // Fetch the earnings as soon as the page is initialized
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<RegistrationProvider>(context, listen: false)
-          .fetchDriverEarnings();
-    });
+    _earningsFuture = ApiService.getEnhancedEarnings();
+  }
+
+  double _amount(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  String _paymentMethodLabel(Object? value, AppLocalizations strings) {
+    switch (value?.toString()) {
+      case 'cash':
+        return strings.cash;
+      case 'telebirr':
+        return strings.telebirr;
+      case 'cbe_birr':
+        return strings.cbeBirr;
+      case 'wallet':
+        return strings.wallet;
+      default:
+        return value?.toString() ?? '';
+    }
+  }
+
+  Widget _summaryCard(String title, String value, IconData icon) {
+    return Card(
+      child: ListTile(
+        leading: Icon(icon, color: Colors.indigo),
+        title: Text(title),
+        subtitle: Text(
+          value,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+
+  Widget _periodCard(
+    String title,
+    Map<String, dynamic> values,
+    AppLocalizations strings,
+  ) {
+    return Card(
+      child: ListTile(
+        title: Text(title),
+        subtitle: Text('${values['trips'] ?? 0} ${strings.tripsLabel}'),
+        trailing: Text('ETB ${_amount(values['earnings']).toStringAsFixed(2)}'),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Scaffold(
-        backgroundColor: Colors.indigo,
-        body: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Center(
-              child: Container(
-                color: Colors.indigo,
-                width: 300,
-                child: Padding(
-                  padding: const EdgeInsets.all(18.0),
-                  child: Column(
-                    children: [
-                      Image.asset(
-                        "assets/images/totalearnings.png",
-                        width: 120,
-                      ),
-                      const SizedBox(
-                        height: 10,
-                      ),
-                      const Text(
-                        "Total Earnings:",
-                        style: TextStyle(
-                          color: Colors.white,
-                        ),
-                      ),
-                      Consumer<RegistrationProvider>(
-                        builder: (context, provider, child) {
-                          // Check if data is still being fetched
-                          if (provider.driverEarnings == null) {
-                            return const CircularProgressIndicator(
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.white),
-                            );
-                          } else {
-                            return Text(
-                              "ETB ${provider.driverEarnings}",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 30,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                    ],
+    final strings = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(strings.earnings)),
+      body: FutureBuilder<Map<String, dynamic>>(
+        future: _earningsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Text('${strings.couldNotLoadEarnings} ${snapshot.error}'),
+            );
+          }
+
+          final response = snapshot.data;
+          if (response == null || response['statusCode'] != 200) {
+            final data = response?['data'];
+            final message = data is Map
+                ? data['error']?.toString() ?? strings.earningsRequestFailed
+                : strings.earningsRequestFailed;
+            return Center(child: Text(message));
+          }
+
+          final data = response['data'];
+          if (data is! Map<String, dynamic>) {
+            return Center(child: Text(strings.earningsResponseInvalid));
+          }
+          final summary = data['summary'];
+          final today = data['today'];
+          final week = data['this_week'];
+          final month = data['this_month'];
+          final byPayment = data['by_payment_method'];
+          final bonuses = data['bonuses'];
+          if (summary is! Map<String, dynamic> ||
+              today is! Map<String, dynamic> ||
+              week is! Map<String, dynamic> ||
+              month is! Map<String, dynamic> ||
+              byPayment is! Map<String, dynamic> ||
+              bonuses is! Map<String, dynamic>) {
+            return Center(child: Text(strings.earningsResponseIncomplete));
+          }
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _summaryCard(
+                strings.walletBalance,
+                'ETB ${_amount(summary['wallet_balance']).toStringAsFixed(2)}',
+                Icons.account_balance_wallet,
+              ),
+              _summaryCard(
+                strings.lifetimeEarnings,
+                'ETB ${_amount(summary['lifetime_earnings']).toStringAsFixed(2)}',
+                Icons.payments,
+              ),
+              _summaryCard(
+                strings.completedTrips,
+                '${summary['total_trips'] ?? 0}',
+                Icons.directions_car,
+              ),
+              _summaryCard(
+                strings.averageFare,
+                'ETB ${_amount(summary['average_fare']).toStringAsFixed(2)}',
+                Icons.calculate,
+              ),
+              const SizedBox(height: 8),
+              _periodCard(strings.today, today, strings),
+              _periodCard(strings.lastSevenDays, week, strings),
+              _periodCard(strings.lastThirtyDays, month, strings),
+              ListTile(
+                title: Text(strings.earningsByPaymentMethod),
+              ),
+              for (final entry in byPayment.entries)
+                Card(
+                  child: ListTile(
+                    title: Text(_paymentMethodLabel(entry.key, strings)),
+                    trailing: Text(
+                      'ETB ${_amount(entry.value).toStringAsFixed(2)}',
+                    ),
                   ),
                 ),
+              _summaryCard(
+                strings.peakHourEarnings,
+                'ETB ${_amount(bonuses['peak_hour_earnings']).toStringAsFixed(2)}',
+                Icons.trending_up,
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }

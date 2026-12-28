@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
+import '../../l10n/app_localizations.dart';
+
 class DrivingLicenseScreen extends StatefulWidget {
   const DrivingLicenseScreen({super.key});
 
@@ -15,18 +17,21 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
   final _formKey = GlobalKey<FormState>();
   @override
   Widget build(BuildContext context) {
-
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Driving License'),
+          title: Text(strings.drivingLicenseTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -41,7 +46,7 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                   // CNIC Front Side Upload
                   _buildImagePickerFront(
                       context,
-                      'License (Front Side - First Capture Then Crop)',
+                      strings.licenseFrontLabel,
                       registrationProvider.drivingLicenseFrontImage,
                       () => registrationProvider
                           .pickAndCropDrivingLicenseImage(true)),
@@ -50,7 +55,7 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                   // CNIC Back Side Upload
                   _buildImagePickerBack(
                       context,
-                      'License (Back Side - First Capture Then Crop)',
+                      strings.licenseBackLabel,
                       registrationProvider.drivingLicenseBackImage,
                       () => registrationProvider
                           .pickAndCropDrivingLicenseImage(false)),
@@ -72,9 +77,9 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                     ),
                     child: TextFormField(
                       controller: registrationProvider.drivingLicenseController,
-                      decoration: const InputDecoration(
-                        labelText: 'License Number',
-                        helperText: 'Format: ST-24-7174',
+                      decoration: InputDecoration(
+                        labelText: strings.licenseNumberField,
+                        helperText: strings.licenseFormatExample,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.all(
                             Radius.circular(12),
@@ -85,11 +90,11 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                       keyboardType: TextInputType.text,
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'License Number is required';
+                          return strings.licenseNumberRequired;
                         }
                         if (!registrationProvider.licenseRegExp
                             .hasMatch(value)) {
-                          return 'Please enter a valid license number in ST-24-7174 format';
+                          return strings.licenseNumberInvalid;
                         }
                         return null;
                       },
@@ -121,8 +126,10 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                                 ? Colors.green
                                 : Colors.grey,
                       ),
-                      child: const Text('Done',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],
@@ -136,6 +143,7 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
 
   Widget _buildImagePickerFront(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -172,9 +180,9 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),
@@ -188,6 +196,7 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
 
   Widget _buildImagePickerBack(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -221,9 +230,9 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),
