@@ -111,7 +111,7 @@ class _TripsHistoryPageState extends State<TripsHistoryPage> {
     required ValueChanged<String?> onChanged,
   }) {
     return DropdownButtonFormField<String>(
-      initialValue: value,
+      value: value,
       isExpanded: true,
       decoration: const InputDecoration(
         isDense: true,

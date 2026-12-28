@@ -897,14 +897,14 @@ class _NewTripPageState extends State<NewTripPage> {
                                       color: Colors.green,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
-                                    child: const Row(
+                                    child: Row(
                                       children: [
-                                        Icon(Icons.call,
+                                        const Icon(Icons.call,
                                             size: 14, color: Colors.white),
-                                        SizedBox(width: 4),
+                                        const SizedBox(width: 4),
                                         Text(
                                           strings.recipient,
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                               fontSize: 11,
                                               color: Colors.white),
                                         ),

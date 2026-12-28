@@ -50,12 +50,12 @@ class _DriverMainInfoState extends State<DriverMainInfo> {
           centerTitle: true,
         ),
         body: provider.isFetchLoading
-            ? const Center(
+            ? Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(strings.waitFetchingRecord),
-                    SizedBox(height: 12,),
+                    const SizedBox(height: 12),
                     CircularProgressIndicator(
                       color: Colors.black,
                     ),
