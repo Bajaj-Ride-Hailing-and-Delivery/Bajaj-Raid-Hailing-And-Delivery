@@ -23,7 +23,7 @@ require(hasReleaseSigning || releaseSigningValues.none { !it.isNullOrBlank() }) 
 
 android {
     namespace = "com.smartbajaj.passenger.passenger_app"
-    compileSdk = 34
+    compileSdk = 36
     ndkVersion = "25.1.8937393"
 
     signingConfigs {
