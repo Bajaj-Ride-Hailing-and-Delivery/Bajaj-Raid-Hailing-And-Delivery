@@ -44,7 +44,7 @@ class _DriverRegistrationState extends State<DriverRegistration> {
           title: Text(
             strings.registrationTitle,
             style: const TextStyle(
-              color: Colors.black,
+              color: Color(0xFFFFB300),
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -249,12 +249,19 @@ class _DriverRegistrationState extends State<DriverRegistration> {
     return ListTile(
       title: Text(
         title,
-        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w400),
+        style: const TextStyle(
+          color: Colors.black87,
+          fontSize: 17,
+          fontWeight: FontWeight.w400,
+        ),
       ),
-      subtitle: Text(subtitle),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(color: Colors.black54),
+      ),
       trailing: isCompleted
           ? const Icon(Icons.check_circle, color: Colors.green)
-          : const Icon(Icons.arrow_forward_ios),
+          : const Icon(Icons.arrow_forward_ios, color: Colors.black54),
       onTap: onTap,
     );
   }
