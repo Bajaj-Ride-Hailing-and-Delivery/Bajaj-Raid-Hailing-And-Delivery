@@ -15,11 +15,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "355459835773-km8802k3jcj2piva7qihimsi272cgf4p.apps.googleusercontent.com",
+          "client_id": "355459835773-i6q62umipepbhqh0ep3gr1aaebs9nsmn.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.smartbajaj.driver.driver_app",
-            "certificate_hash": "5245ce0b0338a341863b6c793d7815086989bb5d"
+            "certificate_hash": "e1abfde43f39c3c915370d6e1f253f54f2dc6b61"
           }
         },
         {
@@ -52,11 +52,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "355459835773-nvb125m2l8mv5h48vlh9ticola02g0h4.apps.googleusercontent.com",
+          "client_id": "355459835773-ei9e8qi64io277oo10p0gfa3blenib9v.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.smartbajaj.passenger.passenger_app",
-            "certificate_hash": "5245ce0b0338a341863b6c793d7815086989bb5d"
+            "certificate_hash": "e1abfde43f39c3c915370d6e1f253f54f2dc6b61"
           }
         },
         {
