@@ -107,7 +107,6 @@ class AuthenticationProvider extends ChangeNotifier {
         verificationFailed: (FirebaseAuthException e) {
           stopLoading();
           commonMethods.displaySnackBar(e.toString(), context);
-          throw Exception(e.toString());
         },
         codeSent: (String verificationId, int? resendToken) {
           stopLoading();
