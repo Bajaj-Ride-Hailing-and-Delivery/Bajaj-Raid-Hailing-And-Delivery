@@ -16,7 +16,7 @@ class _AboutPageState extends State<AboutPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          strings.developedBy,
+          strings.about,
           style: TextStyle(
             color: Colors.grey,
           ),
@@ -37,21 +37,6 @@ class _AboutPageState extends State<AboutPage> {
           children: [
             Image.asset(
               "assets/images/logo.png",
-            ),
-            const SizedBox(
-              height: 20,
-            ),
-            Padding(
-              padding: EdgeInsets.all(4.0),
-              child: Text(
-                strings.appDevelopedBy,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.grey,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 22,
-                ),
-              ),
             ),
             const SizedBox(
               height: 10,

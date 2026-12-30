@@ -252,6 +252,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                                 if (pickedDate != null) {
                                   registrationProvider.dobController.text =
                                       "${pickedDate.day}/${pickedDate.month}/${pickedDate.year}";
+                                  registrationProvider.checkBasicFormValidity();
                                 }
                               },
                               readOnly: true,

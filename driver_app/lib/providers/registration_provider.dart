@@ -108,7 +108,7 @@ class RegistrationProvider extends ChangeNotifier {
 
   void initFields(AuthenticationProvider authProvider) {
     if (!authProvider.isGoogleSignedIn) {
-      phoneController.text = authProvider.phoneNumber;
+      phoneController.text = authProvider.phoneNumber ?? '';
     }
     if (authProvider.isGoogleSignedIn) {
       emailController.text =
@@ -197,6 +197,7 @@ class RegistrationProvider extends ChangeNotifier {
     if (image != null) {
       _profilePhoto = image;
       _isPhotoAdded = true;
+      checkBasicFormValidity();
       notifyListeners();
     }
   }
@@ -262,7 +263,7 @@ class RegistrationProvider extends ChangeNotifier {
       } else {
         _drivingLicenseBackImage = pickedFile;
       }
-      checkCNICFormValidity();
+      checkDrivingLicenseFormValidity();
     }
   }
 
@@ -280,17 +281,16 @@ class RegistrationProvider extends ChangeNotifier {
     checkCNICFormValidity();
   }
 
-  Future<String> uploadImageToFirebaseStorage(
-      XFile? photo, String? path) async {
+  Future<String> uploadImageToFirebaseStorage(XFile? photo, String path) async {
     if (photo == null) {
-      throw Exception("No image selected");
+      throw StateError("No image selected");
     }
-    String imageIDName = DateTime.now().millisecondsSinceEpoch.toString();
-    final file = File(_profilePhoto!.path);
+    final imageIDName = DateTime.now().millisecondsSinceEpoch.toString();
+    final file = File(photo.path);
     final reference = _storage
         .ref()
         .child(_auth.currentUser!.uid)
-        .child(path!)
+        .child(path)
         .child(imageIDName);
     final uploadTask = reference.putFile(file);
     final snapshot = await uploadTask.whenComplete(() => {});
@@ -298,13 +298,17 @@ class RegistrationProvider extends ChangeNotifier {
     return downloadUrl;
   }
 
-  Future<void> saveUserData(BuildContext context) async {
+  Future<bool> saveUserData(BuildContext context) async {
     if (!isFormValidBasic ||
         !isFormValidCninc ||
         !isFormValidDrivingLicnese ||
-        !isVehicleBasicFormValid) {
+        !isVehicleBasicFormValid ||
+        _cnicWithSelfieImage == null ||
+        _vehicleImage == null ||
+        _vehicleRegistrationFrontImage == null ||
+        _vehicleRegistrationBackImage == null) {
       commonMethods.displaySnackBar("Fill all the details!", context);
-      return;
+      return false;
     }
     try {
       startLoading();
@@ -357,18 +361,21 @@ class RegistrationProvider extends ChangeNotifier {
           vehiclePicture: vehicleImageUrl,
           productionYear: productionYearController.text,
           registrationPlateNumber: numberPlateController.text,
-          registrationCertificateBackImage: vehicleRegistrationFrontImageUrl,
-          registrationCertificateFrontImage: vehicleRegistrationBackImageUrl,
+          registrationCertificateFrontImage: vehicleRegistrationFrontImageUrl,
+          registrationCertificateBackImage: vehicleRegistrationBackImageUrl,
         ), // Initialize properly if needed
       );
 
       final userRef =
           _database.ref().child("drivers").child(_auth.currentUser!.uid);
       await userRef.set(driver.toMap());
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint("An error occurred while saving user data: $error");
+      debugPrintStack(stackTrace: stackTrace);
+      rethrow;
+    } finally {
       stopLoading();
-    } catch (e) {
-      stopLoading();
-      print("An error occurred while saving user data: $e");
     }
   }
 
