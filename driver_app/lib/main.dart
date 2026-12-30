@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/pages/auth/register_screen.dart';
 import 'package:driver_app/pages/dashboard.dart';
+import 'package:driver_app/pages/driverRegistration/driver_registration.dart';
 import 'package:driver_app/providers/auth_provider.dart';
 import 'package:driver_app/providers/dashboard_provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
@@ -215,7 +216,7 @@ class AuthCheck extends StatelessWidget {
                   return const Dashboard();
                 } else {
                   // If profile is incomplete, navigate to the registration screen
-                  return const RegisterScreen();
+                  return DriverRegistration();
                 }
               },
             );
