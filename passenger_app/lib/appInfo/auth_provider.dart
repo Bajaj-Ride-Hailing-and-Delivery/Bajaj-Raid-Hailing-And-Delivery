@@ -107,7 +107,6 @@ class AuthenticationProvider extends ChangeNotifier {
         verificationFailed: (FirebaseAuthException e) {
           stopLoading();
           commonMethods.displaySnackBar(e.toString(), context);
-          throw Exception(e.toString());
         },
         codeSent: (String verificationId, int? resendToken) {
           stopLoading();
@@ -317,7 +316,6 @@ class AuthenticationProvider extends ChangeNotifier {
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
 
       if (googleUser == null) {
-        stopGoogleLoading();
         return;
       }
 
@@ -338,16 +336,25 @@ class AuthenticationProvider extends ChangeNotifier {
         _isGoogleSignedIn = true;
         notifyListeners();
         if (!await _requireBackendSession(context)) {
-          stopGoogleLoading();
           return;
         }
       }
       onSuccess();
-      stopGoogleLoading();
     } on FirebaseAuthException catch (e) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(
+            e.message ?? "Failed to sign in with Google", context);
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Google sign-in failed: $error\n$stackTrace');
+      if (context.mounted) {
+        commonMethods.displaySnackBar(
+          "Google sign-in could not be completed. Check the Google sign-in setup and try again.",
+          context,
+        );
+      }
+    } finally {
       stopGoogleLoading();
-      commonMethods.displaySnackBar(
-          e.message ?? "Failed to sign in with Google", context);
     }
   }
 

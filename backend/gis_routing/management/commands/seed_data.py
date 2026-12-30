@@ -1,72 +1,19 @@
 import json
-import os
-from django.core.management.base import BaseCommand
+from pathlib import Path
+
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from gis_routing.models import Landmark, Junction, RoadSegment, RoadClass
 from trips.models import Tariff
-from users.models import User, DriverProfile
 
 class Command(BaseCommand):
-    help = 'Seeds 157 Debre Markos Landmarks, Road Graph Junctions, Segments with actual surface types & conditions, Tariffs, and Default Demo Accounts into PostgreSQL.'
+    help = 'Seeds Debre Markos landmarks, road network, and tariff data into PostgreSQL.'
 
     @transaction.atomic
     def handle(self, *args, **options):
         self.stdout.write(self.style.SUCCESS('Seeding complete Debre Markos Road Network & Surface Condition Dataset...'))
 
-        # 0. Ensure Default Demo Accounts Exist (Admin, Passenger, Driver)
-        admin_user, _ = User.objects.get_or_create(
-            username='admin',
-            defaults={
-                'email': 'admin@debremarkos.edu.et',
-                'role': 'admin',
-                'full_name': 'System Administrator',
-                'is_staff': True,
-                'is_superuser': True,
-            }
-        )
-        admin_user.set_password('adminpassword123')
-        admin_user.save()
-
-        pass_user, _ = User.objects.get_or_create(
-            username='passenger',
-            defaults={
-                'phone_number': '+251911000000',
-                'role': 'passenger',
-                'full_name': 'Abebe Passenger',
-            }
-        )
-        pass_user.set_password('password123')
-        pass_user.save()
-
-        drv_user, _ = User.objects.get_or_create(
-            username='driver',
-            defaults={
-                'phone_number': '+251922000000',
-                'role': 'driver',
-                'full_name': 'Kebede Driver',
-            }
-        )
-        drv_user.set_password('password123')
-        drv_user.save()
-
-        DriverProfile.objects.update_or_create(
-            user=drv_user,
-            defaults={
-                'full_name': 'Kebede Driver',
-                'phone_number': '+251922000000',
-                'license_number': 'DL-DM-1234',
-                'kebele_id_number': 'K-01-999',
-                'vehicle_plate': '3-AM-12345',
-                'bajaj_model': 'Bajaj RE 205',
-                'status': 'approved',
-                'is_online': True,
-                'current_latitude': 10.3357,
-                'current_longitude': 37.7285,
-            }
-        )
-        self.stdout.write(self.style.SUCCESS('Seeded default demo accounts: admin, passenger, driver.'))
-
-        # 1. Seed Active Tariff
+        # Seed active tariff
         tariff, created = Tariff.objects.get_or_create(
             name='Standard Debre Markos Bajaj Tariff',
             defaults={
@@ -81,44 +28,50 @@ class Command(BaseCommand):
         if created:
             self.stdout.write(self.style.SUCCESS('Created default Tariff (Base: 20 ETB, Per-KM: 10 ETB)'))
 
-        # 2. Seed Road Classes (Hierarchy)
+        # Seed road classes
         rc_primary, _ = RoadClass.objects.get_or_create(name='primary', defaults={'base_speed_kmh': 40.0, 'description': 'Main Arterial Road'})
         rc_secondary, _ = RoadClass.objects.get_or_create(name='secondary', defaults={'base_speed_kmh': 30.0, 'description': 'Connecting Connector Road'})
         rc_local, _ = RoadClass.objects.get_or_create(name='local', defaults={'base_speed_kmh': 20.0, 'description': 'Neighborhood Local Street'})
         self.stdout.write(self.style.SUCCESS('Seeded 3 Road Hierarchy Classes (Primary, Secondary, Local).'))
 
-        # 3. Seed Landmarks from debre_markos_landmarks.json
-        json_path = '/home/temesgen/Documents/Meter_taxi_debremarkos/debre_markos_landmarks.json'
-        if os.path.exists(json_path):
-            with open(json_path, 'r', encoding='utf-8') as f:
-                landmarks_data = json.load(f)
+        # Seed landmarks packaged with the backend so local and Render paths match.
+        json_path = Path(__file__).resolve().parents[2] / 'data' / 'debre_markos_landmarks.json'
+        if not json_path.is_file():
+            raise CommandError(f'Required landmark dataset was not found: {json_path}')
 
-            count = 0
-            for item in landmarks_data:
-                name_en = item.get('name', item.get('name_en', 'Unknown Landmark'))
-                name_am = item.get('name_am', item.get('amharic_name', name_en))
-                cat = item.get('category', item.get('category_code', 'DM-L'))
-                kebele = item.get('kebele', 'Kebele 01')
-                lat = float(item.get('latitude', item.get('lat', 10.3357)))
-                lng = float(item.get('longitude', item.get('lng', 37.7285)))
-                desc = item.get('description', '')
+        with json_path.open(encoding='utf-8') as f:
+            landmarks_data = json.load(f)
+        if not isinstance(landmarks_data, list) or not landmarks_data:
+            raise CommandError(f'Landmark dataset must be a non-empty JSON list: {json_path}')
 
-                Landmark.objects.update_or_create(
-                    name_en=name_en,
-                    defaults={
-                        'name_am': name_am,
-                        'category': cat,
-                        'kebele': kebele,
-                        'latitude': lat,
-                        'longitude': lng,
-                        'description': desc,
-                    }
-                )
-                count += 1
+        count = 0
+        for item in landmarks_data:
+            if not isinstance(item, dict):
+                raise CommandError('Every landmark dataset entry must be a JSON object.')
+            name_en = item.get('name', item.get('name_en', 'Unknown Landmark'))
+            name_am = item.get('name_am', item.get('amharic_name', name_en))
+            cat = item.get('category', item.get('category_code', 'DM-L'))
+            kebele = item.get('kebele', 'Kebele 01')
+            lat = float(item.get('latitude', item.get('lat', 10.3357)))
+            lng = float(item.get('longitude', item.get('lng', 37.7285)))
+            desc = item.get('description', '')
 
-            self.stdout.write(self.style.SUCCESS(f'Successfully seeded {count} Debre Markos landmarks into PostgreSQL!'))
+            Landmark.objects.update_or_create(
+                name_en=name_en,
+                defaults={
+                    'name_am': name_am,
+                    'category': cat,
+                    'kebele': kebele,
+                    'latitude': lat,
+                    'longitude': lng,
+                    'description': desc,
+                }
+            )
+            count += 1
 
-        # 4. Seed Debre Markos Road Network Junction Nodes
+        self.stdout.write(self.style.SUCCESS(f'Successfully seeded {count} Debre Markos landmarks into PostgreSQL!'))
+
+        # Seed Debre Markos road network junction nodes
         junctions_data = [
             ('J_PIASSA', 'አደባባይ (Adebabay Central Roundabout)', 10.3357, 37.7285),
             ('J_SHEWA_BER', 'Shewa Ber Hub Junction', 10.3420, 37.7310),

@@ -4,10 +4,13 @@ import 'package:provider/provider.dart';
 import 'package:driver_app/pages/profileUpdation/driver_main_info.dart';
 import 'package:driver_app/pages/settings/settings_page.dart';
 import 'package:driver_app/pages/help/help_center_page.dart';
+import 'package:driver_app/pages/maintenance/maintenance_tracker_page.dart';
 import 'package:driver_app/providers/auth_provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
 import '../../global/global.dart';
+import '../../l10n/app_localizations.dart';
+import '../../services/language_settings.dart';
 import '../../widgets/ratting_stars.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -20,7 +23,6 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
     Provider.of<RegistrationProvider>(context, listen: false)
         .retrieveCurrentDriverInfo();
@@ -29,11 +31,11 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthenticationProvider>(context);
+    final strings = AppLocalizations.of(context)!;
 
     return SafeArea(
       child: Scaffold(
-        body: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
+        body: ListView(
           children: [
             //image
             Center(
@@ -194,6 +196,33 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ],
               ),
+              child: ListTile(
+                leading: const Icon(Icons.language),
+                title: Text(strings.selectLanguage),
+                subtitle: Text(
+                  LanguageSettings.selectedLocale.languageCode == 'am'
+                      ? strings.amharicDefault
+                      : strings.englishUS,
+                ),
+                onTap: () => LanguageSettings.showPicker(context),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(10),
+              width: MediaQuery.of(context).size.width * 0.9,
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.black12),
+                borderRadius: BorderRadius.circular(15),
+                color: Colors.white,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black12,
+                    offset: Offset(0, 2),
+                    blurRadius: 6.0,
+                  ),
+                ],
+              ),
               child: InkWell(
                 onTap: () async {
                   await Navigator.push(
@@ -201,12 +230,46 @@ class _ProfilePageState extends State<ProfilePage> {
                       MaterialPageRoute(
                           builder: (context) => DriverMainInfo()));
                 },
-                child: const ListTile(
-                  leading: Icon(Icons.verified_user),
+                child: ListTile(
+                  leading: const Icon(Icons.verified_user),
                   title: Text(
-                    "Your Profile",
+                    strings.yourProfile,
                   ),
-                  trailing: Icon(Icons.arrow_forward),
+                  trailing: const Icon(Icons.arrow_forward),
+                ),
+              ),
+            ),
+            const SizedBox(
+              height: 20,
+            ),
+            Container(
+              padding: const EdgeInsets.all(10),
+              width: MediaQuery.of(context).size.width * 0.9,
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.black12),
+                borderRadius: BorderRadius.circular(15),
+                color: Colors.white,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black12,
+                    offset: Offset(0, 2),
+                    blurRadius: 6.0,
+                  ),
+                ],
+              ),
+              child: InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const MaintenanceTrackerPage(),
+                    ),
+                  );
+                },
+                child: ListTile(
+                  leading: const Icon(Icons.build_outlined),
+                  title: Text(strings.vehicleMaintenance),
+                  trailing: const Icon(Icons.arrow_forward),
                 ),
               ),
             ),
@@ -237,12 +300,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   );
                 },
-                child: const ListTile(
-                  leading: Icon(Icons.settings),
-                  title: Text(
-                    "Setting",
-                  ),
-                  trailing: Icon(Icons.arrow_forward),
+                child: ListTile(
+                  leading: const Icon(Icons.settings),
+                  title: Text(strings.settings),
+                  trailing: const Icon(Icons.arrow_forward),
                 ),
               ),
             ),
@@ -273,12 +334,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   );
                 },
-                child: const ListTile(
-                  leading: Icon(Icons.help_center),
-                  title: Text(
-                    "Help Center",
-                  ),
-                  trailing: Icon(Icons.arrow_forward),
+                child: ListTile(
+                  leading: const Icon(Icons.help_center),
+                  title: Text(strings.helpCenter),
+                  trailing: const Icon(Icons.arrow_forward),
                 ),
               ),
             ),
@@ -289,9 +348,9 @@ class _ProfilePageState extends State<ProfilePage> {
             onPressed: () async {
               await authProvider.signOut(context);
             },
-            label: const Text(
-              "Logout",
-              style: TextStyle(color: Colors.white),
+            label: Text(
+              strings.logout,
+              style: const TextStyle(color: Colors.white),
             )),
       ),
     );

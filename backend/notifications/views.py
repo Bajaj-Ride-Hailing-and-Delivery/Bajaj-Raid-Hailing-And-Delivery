@@ -49,7 +49,7 @@ class FCMTokenViewSet(viewsets.ModelViewSet):
             token_instance = serializer.save()
             
             # Subscribe to role-specific topic
-            role = 'drivers' if hasattr(request.user, 'driver_profile') else 'passengers'
+            role = 'drivers' if request.user.role == 'driver' else 'passengers'
             fcm_service.subscribe_to_topic([token_instance.token], role)
             
             logger.info(f"✅ FCM token registered for {request.user.username} ({role})")

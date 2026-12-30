@@ -7,35 +7,37 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_geofire/flutter_geofire.dart';
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:provider/provider.dart';
-import 'package:restart_app/restart_app.dart';
 import 'package:passenger_app/appInfo/app_info.dart';
 import 'package:passenger_app/appInfo/auth_provider.dart';
 import 'package:passenger_app/authentication/register_screen.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 import 'package:passenger_app/pages/search_destination_place.dart';
 import 'package:passenger_app/widgets/custome_drawer.dart';
+import 'package:passenger_app/pages/favorite_locations_page.dart';
+import 'package:passenger_app/pages/trip_chat_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../global/global_var.dart';
 import '../global/trip_var.dart';
 import '../models/address_models.dart';
 import '../methods/common_methods.dart';
 import '../methods/manage_drivers_methods.dart';
-import '../methods/push_notification_service.dart';
 import '../models/direction_details.dart';
 import '../models/online_nearby_drivers.dart';
 import '../widgets/bid_dialog.dart';
-import '../widgets/info_dialog.dart';
 import '../widgets/loading_dialog.dart';
 import '../widgets/payment_dialog.dart';
+import '../widgets/fare_adjustment_dialog.dart';
 import '../helpers/map_tile_provider.dart';
 import 'package:flutter_map/flutter_map.dart' as fmap;
 import 'package:latlong2/latlong.dart' as osm;
 import '../widgets/debre_markos_map.dart';
+import '../services/api_service.dart';
+import '../services/fcm_registration_service.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -45,6 +47,12 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(FcmRegistrationService.initialize());
+  }
+
   final Completer<GoogleMapController> googleMapCompleterController =
       Completer<GoogleMapController>();
   GoogleMapController? controllerGoogleMap;
@@ -63,6 +71,7 @@ class _HomePageState extends State<HomePage> {
   Set<Circle> circleSet = {};
   final fmap.MapController osmMapController = fmap.MapController();
   LatLng? driverLocation;
+  StreamSubscription<DatabaseEvent>? driverLocationSubscription;
 
   List<fmap.Polyline> _getOsmPolylines() {
     if (polylineCoOrdinates.isEmpty) return [];
@@ -81,11 +90,11 @@ class _HomePageState extends State<HomePage> {
     List<fmap.Marker> list = [];
 
     // 1. User pin if normal state and not on trip
-    if (currentPositionOfUser != null && tripRequestRef == null) {
+    if (currentPositionOfUser != null && activeTripId.isEmpty) {
       list.add(
         fmap.Marker(
-          point: osm.LatLng(
-              currentPositionOfUser!.latitude, currentPositionOfUser!.longitude),
+          point: osm.LatLng(currentPositionOfUser!.latitude,
+              currentPositionOfUser!.longitude),
           width: 38,
           height: 38,
           child: Container(
@@ -93,7 +102,9 @@ class _HomePageState extends State<HomePage> {
               color: Colors.blueAccent,
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 2.5),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)],
+              boxShadow: const [
+                BoxShadow(color: Colors.black26, blurRadius: 4)
+              ],
             ),
             child: const Icon(Icons.my_location, color: Colors.white, size: 20),
           ),
@@ -151,7 +162,8 @@ class _HomePageState extends State<HomePage> {
     if (driverLocation != null) {
       list.add(
         fmap.Marker(
-          point: osm.LatLng(driverLocation!.latitude, driverLocation!.longitude),
+          point:
+              osm.LatLng(driverLocation!.latitude, driverLocation!.longitude),
           width: 44,
           height: 44,
           child: Image.asset("assets/images/tracking.png"),
@@ -176,17 +188,23 @@ class _HomePageState extends State<HomePage> {
       ),
     ];
   }
+
   bool isDrawerOpened = true;
   String stateOfApp = "normal";
   bool nearbyOnlineDriversKeysLoaded = false;
   BitmapDescriptor? carIconNearbyDriver;
-  final DebreMarkosTileProvider _debreMarkosTileProvider = DebreMarkosTileProvider();
-  MapType currentMapType = MapType.none; // Defaults to high-resolution Debre Markos street tiles
-  DatabaseReference? tripRequestRef;
-  List<OnlineNearbyDrivers>? availableNearbyOnlineDriversList;
-  StreamSubscription<DatabaseEvent>? tripStreamSubscription;
+  final DebreMarkosTileProvider _debreMarkosTileProvider =
+      DebreMarkosTileProvider();
+  MapType currentMapType =
+      MapType.none; // Defaults to high-resolution Debre Markos street tiles
+  Timer? tripStatusTimer;
+  bool completionDialogShown = false;
+  bool _isRefreshingTripStatus = false;
+  StreamSubscription<DatabaseEvent>? onlineDriversSubscription;
+  Timer? _onlineDriversPruneTimer;
   bool requestingDirectionDetailsInfo = false;
   String selectedPaymentMethod = "Cash"; // Default selection
+  DateTime? scheduledFor;
   TextEditingController bidController = TextEditingController();
   double actualFareAmountCar = 0.0; // To store the actual fare amount
   double? bidAmount; // To store the entered bid amount
@@ -195,9 +213,69 @@ class _HomePageState extends State<HomePage> {
   double actualFareAmount = 0.0;
   String estimatedTime = "";
   bool isDeliveryMode = false;
-  final TextEditingController recipientPhoneController = TextEditingController();
+  final TextEditingController recipientPhoneController =
+      TextEditingController();
   final TextEditingController packageNoteController = TextEditingController();
   String generatedDeliveryOtp = "";
+
+  Future<void> _chooseScheduledTime() async {
+    final strings = AppLocalizations.of(context)!;
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: scheduledFor ?? now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 7)),
+    );
+    if (date == null || !mounted) return;
+
+    final initialTime = scheduledFor == null
+        ? TimeOfDay.fromDateTime(now.add(const Duration(minutes: 30)))
+        : TimeOfDay.fromDateTime(scheduledFor!);
+    final time = await showTimePicker(
+      context: context,
+      initialTime: initialTime,
+    );
+    if (time == null || !mounted) return;
+
+    final selected = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    if (!selected.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(strings.chooseFuturePickup)),
+      );
+      return;
+    }
+    setState(() => scheduledFor = selected);
+  }
+
+  Future<void> _openFavoriteLocations() async {
+    final appProvider = Provider.of<AppInfoClass>(context, listen: false);
+    final favorite = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FavoriteLocationsPage(
+          locationToSave: appProvider.dropOffLocation,
+        ),
+      ),
+    );
+    if (favorite == null || !mounted) return;
+
+    final location = AddressModel(
+      placeName: favorite['landmark_name']?.toString(),
+      humanReadableAddress: favorite['landmark_name']?.toString(),
+      latitudePosition: (favorite['latitude'] as num).toDouble(),
+      longitudePosition: (favorite['longitude'] as num).toDouble(),
+    );
+    Provider.of<AppInfoClass>(context, listen: false)
+        .updateDropOffLocation(location);
+    await displayUserRideDetailsContainer();
+  }
 
   makeDriverNearbyCarIcon() {
     if (carIconNearbyDriver == null) {
@@ -270,7 +348,8 @@ class _HomePageState extends State<HomePage> {
 
     try {
       osmMapController.move(
-        osm.LatLng(currentPositionOfUser!.latitude, currentPositionOfUser!.longitude),
+        osm.LatLng(
+            currentPositionOfUser!.latitude, currentPositionOfUser!.longitude),
         15.5,
       );
     } catch (_) {}
@@ -282,17 +361,17 @@ class _HomePageState extends State<HomePage> {
       final currentAddress = Provider.of<AppInfoClass>(context, listen: false)
               .pickUpLocation
               ?.placeName ??
-          "Debre Markos, Ethiopia";
+          AppLocalizations.of(context)!.defaultLocationName;
       setState(() {
         markerSet.removeWhere((m) => m.markerId.value == "userLocationPin");
         markerSet.add(
           Marker(
             markerId: const MarkerId("userLocationPin"),
             position: positionOfUserInLatLng,
-            icon: BitmapDescriptor.defaultMarkerWithHue(
-                BitmapDescriptor.hueCyan),
+            icon:
+                BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueCyan),
             infoWindow: InfoWindow(
-              title: "የእኔ አካባቢ / My Location",
+              title: AppLocalizations.of(context)!.myLocationTitle,
               snippet: currentAddress,
             ),
           ),
@@ -371,7 +450,8 @@ class _HomePageState extends State<HomePage> {
 
     if (dropOffDestinationLocation == null ||
         dropOffDestinationLocation.latitudePosition == null) {
-      cMethods.displaySnackBar("Please select a destination place", context);
+      cMethods.displaySnackBar(
+          AppLocalizations.of(context)!.selectDestinationPrompt, context);
       return;
     }
 
@@ -384,8 +464,9 @@ class _HomePageState extends State<HomePage> {
     showDialog(
       barrierDismissible: false,
       context: context,
-      builder: (BuildContext context) =>
-          LoadingDialog(messageText: "Getting direction..."),
+      builder: (BuildContext context) => LoadingDialog(
+        messageText: AppLocalizations.of(context)!.gettingDirections,
+      ),
     );
 
     ///Directions API
@@ -408,8 +489,8 @@ class _HomePageState extends State<HomePage> {
         tripDirectionDetailsInfo!.encodedPoints!.isNotEmpty) {
       try {
         PolylinePoints pointsPolyline = PolylinePoints();
-        List<PointLatLng> latLngPointsFromPickUpToDestination =
-            pointsPolyline.decodePolyline(tripDirectionDetailsInfo!.encodedPoints!);
+        List<PointLatLng> latLngPointsFromPickUpToDestination = pointsPolyline
+            .decodePolyline(tripDirectionDetailsInfo!.encodedPoints!);
         if (latLngPointsFromPickUpToDestination.isNotEmpty) {
           for (PointLatLng latLngPoint in latLngPointsFromPickUpToDestination) {
             polylineCoOrdinates
@@ -527,8 +608,9 @@ class _HomePageState extends State<HomePage> {
       position: pickupGeoGraphicCoOrdinates,
       icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
       infoWindow: InfoWindow(
-          title: "መነሻ / Start",
-          snippet: pickUpLocation.placeName ?? "Pickup Location"),
+          title: AppLocalizations.of(context)!.pickup,
+          snippet: pickUpLocation.placeName ??
+              AppLocalizations.of(context)!.pickupAddress),
     );
 
     Marker dropOffDestinationPointMarker = Marker(
@@ -536,8 +618,10 @@ class _HomePageState extends State<HomePage> {
       position: dropOffDestinationGeoGraphicCoOrdinates,
       icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
       infoWindow: InfoWindow(
-          title: "መዳረሻ / Destination",
-          snippet: dropOffDestinationLocation.placeName ?? "Destination Location"),
+          title: AppLocalizations.of(context)!.dropoff,
+          snippet:
+              dropOffDestinationLocation.placeName ??
+                  AppLocalizations.of(context)!.destinationAddress),
     );
 
     //add circles to pickup and dropOffDestination points
@@ -575,6 +659,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   resetAppNow() {
+    final strings = AppLocalizations.of(context)!;
+    tripStatusTimer?.cancel();
+    tripStatusTimer = null;
+    driverLocationSubscription?.cancel();
+    driverLocationSubscription = null;
     setState(() {
       polylineCoOrdinates.clear();
       polylineSet.clear();
@@ -586,6 +675,7 @@ class _HomePageState extends State<HomePage> {
       searchContainerHeight = 230;
       bottomMapPadding = 300;
       isDrawerOpened = true;
+      stateOfApp = "normal";
 
       status = "";
       driverLocation = null;
@@ -593,30 +683,35 @@ class _HomePageState extends State<HomePage> {
       photoDriver = "";
       phoneNumberDriver = "";
       carDetailsDriver = "";
-      tripStatusDisplay = 'Driver is Arriving';
+      tripStatusDisplay = strings.driverArriving;
       isDeliveryMode = false;
       recipientPhoneController.clear();
       packageNoteController.clear();
       generatedDeliveryOtp = "";
+      completionDialogShown = false;
+      activeTripId = "";
     });
   }
 
-  cancelRideRequest() {
-    try {
-      tripRequestRef?.remove();
-    } catch (_) {}
-    tripRequestRef = null;
-
-    try {
-      tripStreamSubscription?.cancel();
-    } catch (_) {}
-    tripStreamSubscription = null;
-
-    if (mounted) {
-      setState(() {
-        stateOfApp = "normal";
-      });
+  Future<void> cancelRideRequest() async {
+    if (activeTripId.isNotEmpty) {
+      final response = await ApiService.cancelTrip(
+        activeTripId,
+        'Cancelled by passenger',
+      );
+      if ((response['statusCode'] as int? ?? 500) >= 400 && mounted) {
+        final data = response['data'];
+        final message = data is Map
+            ? data['error']?.toString() ??
+                AppLocalizations.of(context)!.cancelTripFailed
+            : AppLocalizations.of(context)!.cancelTripFailed;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+        return;
+      }
     }
+    if (mounted) resetAppNow();
   }
 
   displayRequestContainer() {
@@ -646,8 +741,7 @@ class _HomePageState extends State<HomePage> {
           eachOnlineNearbyDriver.latDriver!, eachOnlineNearbyDriver.lngDriver!);
 
       Marker driverMarker = Marker(
-        markerId: MarkerId(
-            "driver ID = ${eachOnlineNearbyDriver.uidDriver}"),
+        markerId: MarkerId("driver ID = ${eachOnlineNearbyDriver.uidDriver}"),
         position: driverCurrentPosition,
         icon: carIconNearbyDriver ??
             BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueYellow),
@@ -667,34 +761,69 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  initializeGeoFireListener() {
+  void _pruneStaleOnlineDrivers() {
+    final staleBefore = DateTime.now()
+        .subtract(const Duration(minutes: 5))
+        .millisecondsSinceEpoch;
+    final previousCount = ManageDriversMethods.nearbyOnlineDriversList.length;
+    ManageDriversMethods.nearbyOnlineDriversList.removeWhere(
+      (driver) => driver.timestamp == null || driver.timestamp! < staleBefore,
+    );
+    if (ManageDriversMethods.nearbyOnlineDriversList.length != previousCount) {
+      updateAvailableNearbyOnlineDriversOnMap();
+    }
+  }
+
+  Future<void> initializeGeoFireListener() async {
     // Simple Firebase listener instead of buggy GeoFire
     try {
-      FirebaseDatabase.instance
+      _onlineDriversPruneTimer ??= Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => _pruneStaleOnlineDrivers(),
+      );
+      onlineDriversSubscription = FirebaseDatabase.instance
           .ref()
           .child("onlineDrivers")
           .onValue
           .listen((event) {
         try {
-          if (event.snapshot.value != null) {
-            Map driversData = event.snapshot.value as Map;
-            ManageDriversMethods.nearbyOnlineDriversList.clear();
-            
+          final driversData = event.snapshot.value;
+          ManageDriversMethods.nearbyOnlineDriversList.clear();
+          if (driversData is Map) {
+            final staleBefore = DateTime.now()
+                .subtract(const Duration(minutes: 5))
+                .millisecondsSinceEpoch;
             driversData.forEach((key, value) {
-              if (value is Map && 
-                  value['latitude'] != null && 
-                  value['longitude'] != null) {
-                OnlineNearbyDrivers driver = OnlineNearbyDrivers();
-                driver.uidDriver = key;
-                driver.latDriver = value['latitude'];
-                driver.lngDriver = value['longitude'];
-                ManageDriversMethods.nearbyOnlineDriversList.add(driver);
+              if (value is! Map) return;
+              final latitude = double.tryParse(value['latitude']?.toString() ?? '');
+              final longitude =
+                  double.tryParse(value['longitude']?.toString() ?? '');
+              final timestampValue = value['timestamp'];
+              if (latitude == null ||
+                  longitude == null ||
+                  timestampValue is! num ||
+                  !latitude.isFinite ||
+                  !longitude.isFinite ||
+                  !timestampValue.isFinite ||
+                  timestampValue < staleBefore ||
+                  latitude < -90 ||
+                  latitude > 90 ||
+                  longitude < -180 ||
+                  longitude > 180) {
+                return;
               }
+              ManageDriversMethods.nearbyOnlineDriversList.add(
+                OnlineNearbyDrivers(
+                  uidDriver: key.toString(),
+                  latDriver: latitude,
+                  lngDriver: longitude,
+                  timestamp: timestampValue.toInt(),
+                ),
+              );
             });
-            
-            updateAvailableNearbyOnlineDriversOnMap();
-            nearbyOnlineDriversKeysLoaded = true;
           }
+          updateAvailableNearbyOnlineDriversOnMap();
+          nearbyOnlineDriversKeysLoaded = true;
         } catch (e) {
           print('Error processing driver data: $e');
         }
@@ -708,190 +837,343 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  makeTripRequest() {
-    tripRequestRef =
-        FirebaseDatabase.instance.ref().child("tripRequest").push();
-
+  Future<void> makeTripRequest() async {
+    final strings = AppLocalizations.of(context)!;
     var pickUpLocation =
         Provider.of<AppInfoClass>(context, listen: false).pickUpLocation;
     var dropOffDestinationLocation =
         Provider.of<AppInfoClass>(context, listen: false).dropOffLocation;
 
-    // Guard against null locations
     if (pickUpLocation == null || dropOffDestinationLocation == null) {
-      print('Error: Pickup or Drop-off location is null.');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.choosePickupAndDestination)),
+        );
+      }
       return;
     }
 
-    Map<String, String> pickUpCoOrdinatesMap = {
-      "latitude": pickUpLocation.latitudePosition.toString(),
-      "longitude": pickUpLocation.longitudePosition.toString(),
-    };
-
-    Map<String, String> dropOffDestinationCoOrdinatesMap = {
-      "latitude": dropOffDestinationLocation.latitudePosition.toString(),
-      "longitude": dropOffDestinationLocation.longitudePosition.toString(),
-    };
-
-    Map<String, String> driverCoOrdinates = {
-      "latitude": "",
-      "longitude": "",
-    };
-
-    if (isDeliveryMode && generatedDeliveryOtp.isEmpty) {
-      generatedDeliveryOtp = (1000 + Random().nextInt(9000)).toString();
+    final response = await ApiService.requestTrip(
+      tripType: isDeliveryMode ? 'delivery' : 'ride',
+      pickupLandmark: pickUpLocation.placeName ?? strings.pickupAddress,
+      dropoffLandmark:
+          dropOffDestinationLocation.placeName ?? strings.destinationAddress,
+      pickupLat: pickUpLocation.latitudePosition!,
+      pickupLng: pickUpLocation.longitudePosition!,
+      dropoffLat: dropOffDestinationLocation.latitudePosition!,
+      dropoffLng: dropOffDestinationLocation.longitudePosition!,
+      packageNote: isDeliveryMode ? packageNoteController.text.trim() : null,
+      recipientPhone:
+          isDeliveryMode ? recipientPhoneController.text.trim() : null,
+      paymentMethod: switch (selectedPaymentMethod) {
+        'Telebirr' => 'telebirr',
+        'CBE Birr' => 'cbe_birr',
+        _ => 'cash',
+      },
+      scheduledFor: scheduledFor?.toUtc().toIso8601String(),
+      bidAmount: bidAmount,
+    );
+    final trip =
+        response['data'] is Map ? (response['data'] as Map)['trip'] : null;
+    if ((response['statusCode'] as int? ?? 500) != 201 ||
+        trip is! Map<String, dynamic>) {
+      if (mounted) {
+        final body = response['data'];
+        final error = body is Map
+            ? body['error']?.toString() ?? body.toString()
+            : strings.tripRequestFailed;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
+      }
+      return;
     }
 
-    Map<String, dynamic> dataMap = {
-      "tripID": tripRequestRef?.key ?? "",
-      "publishDateTime": DateTime.now().toString(),
-      "userName": userName,
-      "userPhone": userPhone,
-      "userID": userID,
-      "pickUpLatLng": pickUpCoOrdinatesMap,
-      "dropOffLatLng": dropOffDestinationCoOrdinatesMap,
-      "pickUpAddress": pickUpLocation.placeName,
-      "dropOffAddress": dropOffDestinationLocation.placeName,
-      "driverId": "waiting",
-      "carDetails": "",
-      "driverLocation": driverCoOrdinates,
-      "driverName": "",
-      "driverPhone": "",
-      "driverPhoto": "",
-      "fareAmount": selectedVehicle == "Car"
-          ? actualFareAmountCar.toString()
-          : actualFareAmount.toString(),
-      "status": "new",
-      "bidAmount": bidAmount.toString(),
-      "vehicleType": selectedVehicle.toString(),
-      "serviceType": isDeliveryMode ? "delivery" : "ride",
-      "recipientPhone":
-          isDeliveryMode ? recipientPhoneController.text.trim() : "",
-      "packageNote": isDeliveryMode ? packageNoteController.text.trim() : "",
-      "deliveryOtp": isDeliveryMode ? generatedDeliveryOtp : "",
-    };
-    print("Bidded Amount ${bidAmount}");
+    activeTripId = trip['id'].toString();
+    generatedDeliveryOtp = trip['delivery_code']?.toString() ?? '';
+    actualFareAmount = (trip['fare_estimate_etb'] as num?)?.toDouble() ?? 0;
+    status = trip['status']?.toString() ?? 'requested';
+    completionDialogShown = false;
+    _watchTripStatus();
+  }
 
-    tripRequestRef?.set(dataMap);
+  void _watchTripStatus() {
+    tripStatusTimer?.cancel();
+    _refreshTripStatus();
+    tripStatusTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _refreshTripStatus(),
+    );
+  }
 
-    tripStreamSubscription =
-        tripRequestRef?.onValue.listen((eventSnapshot) async {
-      var data = eventSnapshot.snapshot.value as Map?;
-      if (data == null) return;
+  Future<void> _refreshTripStatus() async {
+    final strings = AppLocalizations.of(context)!;
+    if (activeTripId.isEmpty || _isRefreshingTripStatus) return;
+    _isRefreshingTripStatus = true;
+    Map<String, dynamic>? trip;
+    try {
+      trip = await ApiService.getTripStatus(activeTripId);
+    } catch (error) {
+      debugPrint('Trip status polling failed: $error');
+      _isRefreshingTripStatus = false;
+      return;
+    }
+    if (!mounted || trip == null) {
+      _isRefreshingTripStatus = false;
+      return;
+    }
 
-      nameDriver = data["driverName"] ?? nameDriver;
-      phoneNumberDriver = data["driverPhone"] ?? phoneNumberDriver;
-      photoDriver = data["driverPhoto"] ?? photoDriver;
-      carDetailsDriver = data["carDetails"] ?? carDetailsDriver;
-      status = data["status"] ?? status;
-      if (data["driverLocation"] != null) {
-        var latitudeString = data["driverLocation"]["latitude"].toString();
-        var longitudeString = data["driverLocation"]["longitude"].toString();
+    if (trip['payment_status'] == 'paid' && trip['status'] == 'completed') {
+      _isRefreshingTripStatus = false;
+      resetAppNow();
+      return;
+    }
+    final newStatus = trip['status']?.toString();
+    final driverName = trip['driver_name']?.toString() ?? '';
+    final driverPhone = trip['driver_phone']?.toString() ?? '';
+    final driverVehicle = trip['driver_vehicle']?.toString() ?? '';
+    final driverPlate = trip['driver_plate']?.toString() ?? '';
+    final driverUid = trip['driver_firebase_uid']?.toString();
+    final fare = (trip['fare_amount_etb'] as num?)?.toDouble() ??
+        (trip['fare_estimate_etb'] as num?)?.toDouble() ??
+        actualFareAmount;
 
-        // Ensure the latitude and longitude are not empty and valid numbers
-        if (latitudeString.isNotEmpty && longitudeString.isNotEmpty) {
-          try {
-            double driverLatitude = double.parse(latitudeString);
-            double driverLongitude = double.parse(longitudeString);
+    if (newStatus != null && newStatus != status) {
+      status = newStatus;
+      if (newStatus == 'accepted') {
+        displayTripDetailsContainer();
+        tripStatusDisplay = strings.driverOnTheWay;
+      } else if (newStatus == 'arrived') {
+        tripStatusDisplay = strings.driverHasArrived;
+      } else if (newStatus == 'started') {
+        tripStatusDisplay = strings.tripInProgress;
+      } else if (newStatus == 'cancelled') {
+        tripStatusTimer?.cancel();
+        driverLocationSubscription?.cancel();
+        activeTripId = '';
+        setState(() {
+          tripContainerHeight = 0;
+          requestContainerHeight = 0;
+          stateOfApp = 'normal';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppLocalizations.of(context)!.tripCancelled)),
+        );
+        _isRefreshingTripStatus = false;
+        return;
+      }
+    }
 
-            // Update driver's current location
-            LatLng driverCurrentLocationLatLng =
-                LatLng(driverLatitude, driverLongitude);
-            driverLocation = driverCurrentLocationLatLng;
+    if (driverName.isNotEmpty) nameDriver = driverName;
+    if (driverPhone.isNotEmpty) phoneNumberDriver = driverPhone;
+    if (driverVehicle.isNotEmpty || driverPlate.isNotEmpty) {
+      carDetailsDriver = '$driverVehicle $driverPlate'.trim();
+    }
 
-            // Update status based on trip phase
-            if (status == "accepted") {
-              updateFromDriverCurrentLocationToPickUp(
-                  driverCurrentLocationLatLng);
-            } else if (status == "arrived") {
-              setState(() {
-                tripStatusDisplay = 'Driver has Arrived';
-              });
-            } else if (status == "ontrip") {
-              updateFromDriverCurrentLocationToDropOffDestination(
-                  driverCurrentLocationLatLng);
-            }
+    final lat = (trip['driver_latitude'] as num?)?.toDouble();
+    final lng = (trip['driver_longitude'] as num?)?.toDouble();
+    if (lat != null && lng != null) {
+      final location = LatLng(lat, lng);
+      driverLocation = location;
+      final marker = Marker(
+        markerId: const MarkerId('activeTripDriverMarker'),
+        position: location,
+        icon: carIconNearbyDriver ??
+            BitmapDescriptor.defaultMarkerWithHue(
+              BitmapDescriptor.hueYellow,
+            ),
+        infoWindow: InfoWindow(title: nameDriver, snippet: carDetailsDriver),
+      );
+      markerSet = {
+        ...markerSet.where(
+          (item) => item.markerId.value != 'activeTripDriverMarker',
+        ),
+        marker,
+      };
+    }
 
-            double driverHeading = 0.0;
-            if (data["driverLocation"] != null &&
-                data["driverLocation"]["heading"] != null) {
-              driverHeading = double.tryParse(
-                      data["driverLocation"]["heading"].toString()) ??
-                  0.0;
-            }
+    if (driverUid != null &&
+        driverUid.isNotEmpty &&
+        driverLocationSubscription == null) {
+      driverLocationSubscription = FirebaseDatabase.instance
+          .ref()
+          .child('onlineDrivers')
+          .child(driverUid)
+          .onValue
+          .listen((event) {
+        final data = event.snapshot.value;
+        if (data is! Map) return;
+        final lat = double.tryParse(data['latitude']?.toString() ?? '');
+        final lng = double.tryParse(data['longitude']?.toString() ?? '');
+        if (lat == null || lng == null) return;
+        final location = LatLng(lat, lng);
+        driverLocation = location;
+        final marker = Marker(
+          markerId: const MarkerId('activeTripDriverMarker'),
+          position: location,
+          icon: carIconNearbyDriver ??
+              BitmapDescriptor.defaultMarkerWithHue(
+                BitmapDescriptor.hueYellow,
+              ),
+          infoWindow: InfoWindow(title: nameDriver, snippet: carDetailsDriver),
+        );
+        if (!mounted) return;
+        setState(() {
+          markerSet = {
+            ...markerSet.where(
+              (item) => item.markerId.value != 'activeTripDriverMarker',
+            ),
+            marker,
+          };
+        });
+        if (status == 'accepted' || status == 'arrived') {
+          updateFromDriverCurrentLocationToPickUp(location);
+        } else if (status == 'started') {
+          updateFromDriverCurrentLocationToDropOffDestination(location);
+        }
+      }, onError: (Object error) {
+        debugPrint('Driver location subscription failed: $error');
+      });
+    }
 
-            // Draw driver live car marker on map
-            Marker liveDriverMarker = Marker(
-              markerId: const MarkerId("activeTripDriverMarker"),
-              position: driverCurrentLocationLatLng,
-              icon: carIconNearbyDriver ??
-                  BitmapDescriptor.defaultMarkerWithHue(
-                      BitmapDescriptor.hueYellow),
-              rotation: driverHeading,
-              flat: true,
-              anchor: const Offset(0.5, 0.5),
-              infoWindow: InfoWindow(
-                title: nameDriver.isNotEmpty ? nameDriver : "Driver",
-                snippet: carDetailsDriver,
+    if (newStatus == 'completed' && !completionDialogShown) {
+      completionDialogShown = true;
+      tripStatusTimer?.cancel();
+      final paymentFare = await _resolveFareAdjustment(trip, fare);
+      if (paymentFare == null) {
+        if (mounted) completionDialogShown = false;
+        _isRefreshingTripStatus = false;
+        if (mounted && activeTripId.isNotEmpty) _watchTripStatus();
+        return;
+      }
+      if (!mounted) {
+        _isRefreshingTripStatus = false;
+        return;
+      }
+      final result = paymentFare <= 0
+          ? 'paid'
+          : await showDialog<String>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => PaymentDialog(
+                fareAmount: paymentFare.toStringAsFixed(2),
+                paymentMethod: trip?['payment_method']?.toString() ?? 'cash',
+                walletCreditApplied:
+                    (trip?['wallet_credit_applied_etb'] as num?)?.toDouble() ??
+                        0,
               ),
             );
-
-            if (mounted) {
-              setState(() {
-                markerSet = {
-                  ...markerSet.where(
-                      (m) => m.markerId.value != "activeTripDriverMarker"),
-                  liveDriverMarker,
-                };
-              });
-            }
-          } catch (e) {
-            // Log an error if parsing fails
-            print('Error parsing driver location: $e');
-          }
-        } else {
-          print('Driver latitude or longitude is empty.');
-        }
-      }
-
-      if (status == "accepted") {
-        displayTripDetailsContainer();
-        Geofire.stopListener();
-
-        setState(() {
-          markerSet.removeWhere(
-              (element) => element.markerId.value.contains("driver"));
-        });
-      }
-
-      if (status == "ended") {
-        // Parse the actual fare amount from the trip data
-        double fareAmount = double.parse(data["fareAmount"].toString());
-
-        // Determine the amount to pass to the PaymentDialog based on bidAmount
-        double? finalFareAmount = bidAmount ?? fareAmount;
-
-        var responseFromPaymentDialog = await showDialog(
-          context: context,
-          builder: (BuildContext context) =>
-              PaymentDialog(fareAmount: finalFareAmount.toString()),
+      if (result == 'paid') {
+        final payment = await ApiService.confirmTripPayment(
+          activeTripId,
+          trip['payment_method']?.toString() ?? 'cash',
         );
-
-        if (responseFromPaymentDialog == "paid") {
-          tripRequestRef?.onDisconnect();
-          tripRequestRef = null;
-
-          tripStreamSubscription?.cancel();
-          tripStreamSubscription = null;
-
+        if (payment['statusCode'] == 200) {
+          _isRefreshingTripStatus = false;
           resetAppNow();
-          Restart.restartApp();
+          return;
         }
+        final body = payment['data'];
+        final error = body is Map
+            ? body['error']?.toString() ??
+                strings.paymentConfirmationFailed
+            : strings.paymentConfirmationFailed;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error)),
+          );
+        }
+      } else {
+        if (mounted) completionDialogShown = false;
       }
-    });
+      _isRefreshingTripStatus = false;
+      if (mounted && activeTripId.isNotEmpty) _watchTripStatus();
+      return;
+    }
+
+    if (mounted) setState(() {});
+    _isRefreshingTripStatus = false;
+  }
+
+  Future<double?> _resolveFareAdjustment(
+    Map<String, dynamic> trip,
+    double fallbackFare,
+  ) async {
+    final strings = AppLocalizations.of(context)!;
+    final walletCredit =
+        (trip['wallet_credit_applied_etb'] as num?)?.toDouble() ?? 0;
+    if (trip['fare_adjustment_status'] != 'pending') {
+      final payable = (trip['passenger_payable_etb'] as num?)?.toDouble();
+      if (payable != null) return payable;
+      final fullFare =
+          (trip['fare_amount_etb'] as num?)?.toDouble() ?? fallbackFare;
+      return (fullFare - walletCredit).clamp(0, double.infinity).toDouble();
+    }
+
+    final originalFare =
+        (trip['fare_amount_etb'] as num?)?.toDouble() ?? fallbackFare;
+    final proposedFare = (trip['proposed_fare_amount_etb'] as num?)?.toDouble();
+    if (proposedFare == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(strings.fareAdjustmentIncomplete)),
+      );
+      return null;
+    }
+    final action = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => FareAdjustmentDialog(
+        originalFare: originalFare,
+        proposedFare: proposedFare,
+        walletCreditApplied: walletCredit,
+      ),
+    );
+    if (action == null || !mounted) return null;
+
+    try {
+      final response = await ApiService.confirmFareAdjustment(
+        activeTripId,
+        action,
+      );
+      if (response['statusCode'] != 200) {
+        final data = response['data'];
+        final message = data is Map
+            ? data['error']?.toString() ??
+                strings.fareAdjustmentCouldNotBeSaved
+            : strings.fareAdjustmentCouldNotBeSaved;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message)),
+          );
+        }
+        return null;
+      }
+      final data = response['data'];
+      final amount = data is Map ? data['fare_amount_etb'] : null;
+      if (amount is! num) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(strings.updatedFareNotReturned)),
+          );
+        }
+        return null;
+      }
+      return (amount.toDouble() - walletCredit)
+          .clamp(0, double.infinity)
+          .toDouble();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${strings.couldNotConfirmFareAdjustment} $error'),
+          ),
+        );
+      }
+      return null;
+    }
   }
 
   displayTripDetailsContainer() {
+    if (!mounted) return;
     setState(() {
       requestContainerHeight = 0;
       tripContainerHeight = 295;
@@ -900,6 +1182,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   updateFromDriverCurrentLocationToPickUp(driverCurrentLocationLatLng) async {
+    final strings = AppLocalizations.of(context)!;
     if (!requestingDirectionDetailsInfo) {
       requestingDirectionDetailsInfo = true;
 
@@ -926,7 +1209,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         tripStatusDisplay =
-            "Driver is Coming ${directionDetailsPickup.durationTextString}";
+            "${strings.driverIsComing} ${directionDetailsPickup.durationTextString}";
       });
 
       requestingDirectionDetailsInfo = false;
@@ -935,6 +1218,7 @@ class _HomePageState extends State<HomePage> {
 
   updateFromDriverCurrentLocationToDropOffDestination(
       driverCurrentLocationLatLng) async {
+    final strings = AppLocalizations.of(context)!;
     if (!requestingDirectionDetailsInfo) {
       requestingDirectionDetailsInfo = true;
 
@@ -964,227 +1248,37 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         tripStatusDisplay =
-            "Drop Off Location ${directionDetailsPickup.durationTextString}";
+            "${strings.dropOffLocationStatus} ${directionDetailsPickup.durationTextString}";
       });
 
       requestingDirectionDetailsInfo = false;
     }
   }
 
-  noDriverAvailable() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) => InfoDialog(
-        title: "No Driver Available",
-        description:
-            "No driver found in the nearby location. Please try again shortly.",
-      ),
-    );
-  }
-
-  searchDriver() async {
-    // 1. Refresh available drivers: start with a copy of GeoFire's active list
-    availableNearbyOnlineDriversList =
-        List<OnlineNearbyDrivers>.from(ManageDriversMethods.nearbyOnlineDriversList);
-
-    // 2. Query Firebase Realtime Database /onlineDrivers directly to catch all stationary or reconnecting drivers
-    try {
-      var snap =
-          await FirebaseDatabase.instance.ref().child("onlineDrivers").once();
-      if (snap.snapshot.value != null && snap.snapshot.value is Map) {
-        Map driversMap = snap.snapshot.value as Map;
-        availableNearbyOnlineDriversList ??= [];
-        driversMap.forEach((key, val) {
-          OnlineNearbyDrivers d = OnlineNearbyDrivers();
-          d.uidDriver = key.toString();
-          if (val is Map) {
-            if (val["l"] is List && (val["l"] as List).length >= 2) {
-              d.latDriver = double.tryParse(val["l"][0].toString()) ?? 10.3357;
-              d.lngDriver = double.tryParse(val["l"][1].toString()) ?? 37.7285;
-            } else if (val["latitude"] != null && val["longitude"] != null) {
-              d.latDriver =
-                  double.tryParse(val["latitude"].toString()) ?? 10.3357;
-              d.lngDriver =
-                  double.tryParse(val["longitude"].toString()) ?? 37.7285;
-            } else {
-              d.latDriver = 10.3357;
-              d.lngDriver = 37.7285;
-            }
-          } else {
-            d.latDriver = 10.3357;
-            d.lngDriver = 37.7285;
-          }
-          if (!availableNearbyOnlineDriversList!
-              .any((item) => item.uidDriver == d.uidDriver)) {
-            availableNearbyOnlineDriversList!.add(d);
-          }
-        });
-      }
-    } catch (e) {
-      debugPrint("Online drivers query error: $e");
-    }
-
-    if (availableNearbyOnlineDriversList == null ||
-        availableNearbyOnlineDriversList!.isEmpty) {
-      cancelRideRequest();
-      resetAppNow();
-      noDriverAvailable();
-      return;
-    }
-
-    // Filter and Sort drivers by distance to passenger pickup location (Nearest First)
-    var pickUpLoc =
-        Provider.of<AppInfoClass>(context, listen: false).pickUpLocation;
-    double userLat = pickUpLoc?.latitudePosition ??
-        currentPositionOfUser?.latitude ??
-        10.3357;
-    double userLng = pickUpLoc?.longitudePosition ??
-        currentPositionOfUser?.longitude ??
-        37.7285;
-
-    double calcDistanceKm(double lat1, double lon1, double lat2, double lon2) {
-      const double rEarth = 6371.0;
-      final dLat = (lat2 - lat1) * (pi / 180.0);
-      final dLon = (lon2 - lon1) * (pi / 180.0);
-      final a = sin(dLat / 2) * sin(dLat / 2) +
-          cos(lat1 * (pi / 180.0)) *
-              cos(lat2 * (pi / 180.0)) *
-              sin(dLon / 2) *
-              sin(dLon / 2);
-      final c = 2 * atan2(sqrt(a), sqrt(1 - a));
-      return rEarth * c;
-    }
-
-    // Filter out phantom/stale test drivers located outside Debre Markos (>25 km away)
-    List<OnlineNearbyDrivers> localDrivers = availableNearbyOnlineDriversList!
-        .where((d) =>
-            calcDistanceKm(userLat, userLng, d.latDriver ?? 10.3357,
-                d.lngDriver ?? 37.7285) <=
-            25.0)
-        .toList();
-
-    if (localDrivers.isNotEmpty) {
-      availableNearbyOnlineDriversList = localDrivers;
-    }
-
-    if (availableNearbyOnlineDriversList == null ||
-        availableNearbyOnlineDriversList!.isEmpty) {
-      cancelRideRequest();
-      resetAppNow();
-      noDriverAvailable();
-      return;
-    }
-
-    // Sort ascending by distance so index 0 is always the TRUE NEAREST driver
-    availableNearbyOnlineDriversList!.sort((a, b) {
-      double da = calcDistanceKm(userLat, userLng, a.latDriver ?? 10.3357,
-          a.lngDriver ?? 37.7285);
-      double db = calcDistanceKm(userLat, userLng, b.latDriver ?? 10.3357,
-          b.lngDriver ?? 37.7285);
-      return da.compareTo(db);
-    });
-
-    var currentDriver = availableNearbyOnlineDriversList![0];
-    availableNearbyOnlineDriversList!.removeAt(0);
-
-    //send notification to this currentDriver - currentDriver means selected driver
-    sendNotificationToDriver(currentDriver);
-  }
-
-  sendNotificationToDriver(OnlineNearbyDrivers currentDriver) {
-    // Ensure tripRequestRef and driver UID are not null
-    if (tripRequestRef == null || currentDriver.uidDriver == null) {
-      print("Error: tripRequestRef or driver UID is null.");
-      return;
-    }
-
-    // Update driver's newTripStatus - assign tripID to current driver in Realtime Database
-    DatabaseReference currentDriverRef = FirebaseDatabase.instance
-        .ref()
-        .child("drivers")
-        .child(currentDriver.uidDriver.toString())
-        .child("newTripStatus");
-
-    try {
-      currentDriverRef.set(tripRequestRef!.key);
-    } catch (e) {
-      print("Error updating driver's newTripStatus: $e");
-      return;
-    }
-
-    // Best-effort background push notification via FCM
-    DatabaseReference tokenOfCurrentDriverRef = FirebaseDatabase.instance
-        .ref()
-        .child("drivers")
-        .child(currentDriver.uidDriver.toString())
-        .child("deviceToken");
-
-    tokenOfCurrentDriverRef.once().then((dataSnapshot) {
-      if (dataSnapshot.snapshot.value != null) {
-        String deviceToken = dataSnapshot.snapshot.value.toString();
-        PushNotificationService.sendNotificationToSelectedDriver(
-            deviceToken, context, tripRequestRef!.key.toString());
-      }
-    }).catchError((error) {
-      print("Non-fatal: Error fetching driver's device token: $error");
-    });
-
-    // Start 20-second acceptance timer and listen for driver acceptance via Realtime Database (FR-4.2)
-    requestTimeoutDriver = 20;
-    const oneTickPerSec = Duration(seconds: 1);
-    Timer? timer;
-    StreamSubscription<DatabaseEvent>? driverResponseSubscription;
-
-    timer = Timer.periodic(oneTickPerSec, (t) {
-      requestTimeoutDriver = requestTimeoutDriver - 1;
-
-      // When trip request is canceled or state changes
-      if (stateOfApp != "requesting") {
-        t.cancel();
-        driverResponseSubscription?.cancel();
-        currentDriverRef.set("cancelled");
-        currentDriverRef.onDisconnect();
-        requestTimeoutDriver = 20;
-        return;
-      }
-
-      // If timeout occurs after 20 seconds, notify the next available driver
-      if (requestTimeoutDriver <= 0) {
-        t.cancel();
-        driverResponseSubscription?.cancel();
-        currentDriverRef.set("timeout");
-        currentDriverRef.onDisconnect();
-        requestTimeoutDriver = 20;
-
-        // Search for the next available driver
-        searchDriver();
-      }
-    });
-
-    // Listen for driver acceptance in Realtime Database
-    driverResponseSubscription = currentDriverRef.onValue.listen((dataSnapshot) {
-      if (dataSnapshot.snapshot.value != null &&
-          dataSnapshot.snapshot.value.toString() == "accepted") {
-        timer?.cancel();
-        driverResponseSubscription?.cancel();
-        currentDriverRef.onDisconnect();
-        requestTimeoutDriver = 20;
-      }
-    });
-  }
-
   CommonMethods commonMethods = CommonMethods();
 
   @override
+  void dispose() {
+    tripStatusTimer?.cancel();
+    _onlineDriversPruneTimer?.cancel();
+    driverLocationSubscription?.cancel();
+    onlineDriversSubscription?.cancel();
+    recipientPhoneController.dispose();
+    packageNoteController.dispose();
+    bidController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     final appProvider = Provider.of<AppInfoClass>(context);
     String? userAddress = appProvider.pickUpLocation != null
         ? (appProvider.pickUpLocation!.placeName != null &&
                 appProvider.pickUpLocation!.placeName!.length > 35
             ? "${appProvider.pickUpLocation!.placeName!.substring(0, 35)}..."
             : appProvider.pickUpLocation!.placeName)
-        : 'Fetching Your Current Location.';
+        : strings.fetchingLocation;
 
     if (tripDirectionDetailsInfo != null) {
       var fareString = cMethods.calculateFareAmountInPKR(
@@ -1361,8 +1455,8 @@ class _HomePageState extends State<HomePage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    "From",
+                                  Text(
+                                    strings.from,
                                     style: TextStyle(
                                         fontSize: 14, color: Colors.white),
                                   ),
@@ -1404,16 +1498,16 @@ class _HomePageState extends State<HomePage> {
                                   displayUserRideDetailsContainer();
                                 }
                               },
-                              child: const Column(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    "To",
+                                    strings.to,
                                     style: TextStyle(
                                         fontSize: 14, color: Colors.white),
                                   ),
                                   Text(
-                                    "Where would you like to go?",
+                                    strings.whereTo,
                                     style: TextStyle(
                                         fontSize: 14, color: Colors.white),
                                   ),
@@ -1431,27 +1525,45 @@ class _HomePageState extends State<HomePage> {
                         ),
                         SizedBox(
                           height: 50,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(15),
-                              ),
-                            ),
-                            child: const Text(
-                              "Select Desination",
-                              style: TextStyle(color: Colors.black),
-                            ),
-                            onPressed: () async {
-                              var responseFromSearchPage = await Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (c) =>
-                                          const SearchDestinationPlace()));
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(15),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    strings.selectDestination,
+                                    style: TextStyle(color: Colors.black),
+                                  ),
+                                  onPressed: () async {
+                                    var responseFromSearchPage =
+                                        await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (c) =>
+                                            const SearchDestinationPlace(),
+                                      ),
+                                    );
 
-                              if (responseFromSearchPage == "placeSelected") {
-                                displayUserRideDetailsContainer();
-                              }
-                            },
+                                    if (responseFromSearchPage ==
+                                        "placeSelected") {
+                                      displayUserRideDetailsContainer();
+                                    }
+                                  },
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: strings.favoriteLocations,
+                                onPressed: _openFavoriteLocations,
+                                icon: const Icon(
+                                  Icons.bookmark_outline,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
                         )
                       ],
@@ -1618,7 +1730,7 @@ class _HomePageState extends State<HomePage> {
                                         color: Colors.amber, size: 16),
                                     const SizedBox(width: 6),
                                     Text(
-                                      "Delivery Handshake PIN: $generatedDeliveryOtp",
+                                      "${strings.deliveryPin}: $generatedDeliveryOtp",
                                       style: const TextStyle(
                                         color: Colors.amber,
                                         fontWeight: FontWeight.bold,
@@ -1633,10 +1745,9 @@ class _HomePageState extends State<HomePage> {
                                   keyboardType: TextInputType.phone,
                                   style: const TextStyle(
                                       color: Colors.white, fontSize: 13),
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     isDense: true,
-                                    hintText:
-                                        "Recipient Phone (የተቀባይ ስልክ - 09...)",
+                                    hintText: strings.recipientPhoneHint,
                                     hintStyle: TextStyle(
                                         color: Colors.white54, fontSize: 12),
                                     prefixIcon: Icon(Icons.phone,
@@ -1651,12 +1762,12 @@ class _HomePageState extends State<HomePage> {
                                 const SizedBox(height: 6),
                                 TextField(
                                   controller: packageNoteController,
+                                  maxLength: 500,
                                   style: const TextStyle(
                                       color: Colors.white, fontSize: 13),
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     isDense: true,
-                                    hintText:
-                                        "Item Note (e.g. መድኃኒት / ሰነድ / እቃ)",
+                                    hintText: strings.itemNoteHint,
                                     hintStyle: TextStyle(
                                         color: Colors.white54, fontSize: 12),
                                     prefixIcon: Icon(Icons.note_alt,
@@ -1675,416 +1786,455 @@ class _HomePageState extends State<HomePage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.start,
                           children: [
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                selectedVehicle = "Car";
-                              });
-                              calculateFareAndTime();
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey,
-                                borderRadius: BorderRadius.circular(15),
-                                border: Border.all(
-                                  color: selectedVehicle == "Car"
-                                      ? Colors.white
-                                      : Colors.transparent,
-                                ),
-                              ),
-                              width: 100,
-                              height: 70,
-                              child: FittedBox(
-                                fit: BoxFit.none,
-                                child: Image.asset(
-                                  "assets/vehicles/home_car.png",
-                                  width: 100,
-                                  height: 70,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 20,
-                          ),
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                selectedVehicle = "Auto";
-                              });
-                              calculateFareAndTime();
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey,
-                                borderRadius: BorderRadius.circular(15),
-                                border: Border.all(
-                                  color: selectedVehicle == "Auto"
-                                      ? Colors.white
-                                      : Colors.transparent,
-                                ),
-                              ),
-                              width: 100,
-                              height: 70,
-                              child: FittedBox(
-                                fit: BoxFit.none,
-                                child: Image.asset(
-                                  "assets/vehicles/auto.png",
-                                  height: 50,
-                                  width: 60,
-                                ), // Ensures the image stays at its original size
-                              ),
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 20,
-                          ),
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                selectedVehicle = "Bike";
-                              });
-                              calculateFareAndTime();
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey,
-                                borderRadius: BorderRadius.circular(15),
-                                border: Border.all(
-                                    color: selectedVehicle == "Bike"
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  selectedVehicle = "Car";
+                                });
+                                calculateFareAndTime();
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.grey,
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                    color: selectedVehicle == "Car"
                                         ? Colors.white
-                                        : Colors.transparent),
-                              ),
-                              width: 100,
-                              height: 70,
-                              child: FittedBox(
-                                child: Image.asset(
-                                  "assets/vehicles/bike.png",
-                                  width: 60,
-                                  height: 50,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(
-                        height: 20,
-                      ),
-                      Row(
-                        children: [
-                          FittedBox(
-                            child: Image.asset(
-                              "assets/images/initial.png",
-                              width: 20,
-                              height: 40,
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child: Text(
-                              // First check if pickUpLocation is null, then access placeName
-                              (appProvider.pickUpLocation != null &&
-                                      appProvider.pickUpLocation!.placeName !=
-                                          null)
-                                  ? appProvider.pickUpLocation!.placeName
-                                      .toString()
-                                  : "Location not available", // Fallback text if null
-                              style: const TextStyle(color: Colors.white),
-                              textAlign: TextAlign.start,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(
-                        height: 10,
-                      ),
-                      Row(
-                        children: [
-                          FittedBox(
-                            child: Image.asset(
-                              "assets/images/final.png",
-                              width: 20,
-                              height: 20,
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child: Text(
-                              // First check if dropOffLocation and placeName are not null
-                              (appProvider.dropOffLocation != null &&
-                                      appProvider.dropOffLocation!.placeName !=
-                                          null)
-                                  ? appProvider.dropOffLocation!.placeName
-                                      .toString()
-                                  : "Location not available", // Fallback text if null
-                              style: const TextStyle(color: Colors.white),
-                              textAlign: TextAlign.start,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      const Divider(
-                        thickness: 2.0,
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.travel_explore_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  "Total Distance",
-                                  style: TextStyle(color: Colors.white),
-                                ),
-                                Text(
-                                  (tripDirectionDetailsInfo != null)
-                                      ? tripDirectionDetailsInfo!
-                                          .distanceTextString!
-                                      : "",
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
+                                        : Colors.transparent,
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.time_to_leave,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  "Estimated Time",
-                                  style: TextStyle(color: Colors.white),
-                                ),
-                                Text(
-                                  selectedVehicle == "Car"
-                                      ? estimatedTimeCar
-                                      : estimatedTime, // Fallback if estimatedTime is null
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
+                                width: 100,
+                                height: 70,
+                                child: FittedBox(
+                                  fit: BoxFit.none,
+                                  child: Image.asset(
+                                    "assets/vehicles/home_car.png",
+                                    width: 100,
+                                    height: 70,
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      const Divider(
-                        thickness: 2.0,
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey,
-                          borderRadius: BorderRadius.circular(15),
+                            const SizedBox(
+                              width: 20,
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  selectedVehicle = "Auto";
+                                });
+                                calculateFareAndTime();
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.grey,
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                    color: selectedVehicle == "Auto"
+                                        ? Colors.white
+                                        : Colors.transparent,
+                                  ),
+                                ),
+                                width: 100,
+                                height: 70,
+                                child: FittedBox(
+                                  fit: BoxFit.none,
+                                  child: Image.asset(
+                                    "assets/vehicles/auto.png",
+                                    height: 50,
+                                    width: 60,
+                                  ), // Ensures the image stays at its original size
+                                ),
+                              ),
+                            ),
+                            const SizedBox(
+                              width: 20,
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  selectedVehicle = "Bike";
+                                });
+                                calculateFareAndTime();
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.grey,
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                      color: selectedVehicle == "Bike"
+                                          ? Colors.white
+                                          : Colors.transparent),
+                                ),
+                                width: 100,
+                                height: 70,
+                                child: FittedBox(
+                                  child: Image.asset(
+                                    "assets/vehicles/bike.png",
+                                    width: 60,
+                                    height: 50,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 10),
-                          child: Column(
-                            children: [
-                              Row(
+                        const SizedBox(
+                          height: 20,
+                        ),
+                        Row(
+                          children: [
+                            FittedBox(
+                              child: Image.asset(
+                                "assets/images/initial.png",
+                                width: 20,
+                                height: 40,
+                              ),
+                            ),
+                            const SizedBox(
+                              width: 10,
+                            ),
+                            Expanded(
+                              child: Text(
+                                // First check if pickUpLocation is null, then access placeName
+                                (appProvider.pickUpLocation != null &&
+                                        appProvider.pickUpLocation!.placeName !=
+                                            null)
+                                    ? appProvider.pickUpLocation!.placeName
+                                        .toString()
+                                    : strings.locationUnavailable,
+                                style: const TextStyle(color: Colors.white),
+                                textAlign: TextAlign.start,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(
+                          height: 10,
+                        ),
+                        Row(
+                          children: [
+                            FittedBox(
+                              child: Image.asset(
+                                "assets/images/final.png",
+                                width: 20,
+                                height: 20,
+                              ),
+                            ),
+                            const SizedBox(
+                              width: 10,
+                            ),
+                            Expanded(
+                              child: Text(
+                                // First check if dropOffLocation and placeName are not null
+                                (appProvider.dropOffLocation != null &&
+                                        appProvider
+                                                .dropOffLocation!.placeName !=
+                                            null)
+                                    ? appProvider.dropOffLocation!.placeName
+                                        .toString()
+                                    : strings.locationUnavailable,
+                                style: const TextStyle(color: Colors.white),
+                                textAlign: TextAlign.start,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        const Divider(
+                          thickness: 2.0,
+                        ),
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.travel_explore_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            const SizedBox(
+                              width: 10,
+                            ),
+                            Expanded(
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Icon(
-                                    Icons.money_sharp,
-                                    color: Colors.white,
-                                    size: 20,
+                                  Text(
+                                    strings.totalDistance,
+                                    style: TextStyle(color: Colors.white),
                                   ),
-                                  const SizedBox(
-                                    width: 10,
-                                  ),
-                                  Expanded(
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          "Fare Fee",
-                                          style: TextStyle(color: Colors.white),
-                                        ),
-                                        Text(
-                                          selectedVehicle == "Car"
-                                              ? "ETB ${actualFareAmountCar.toStringAsFixed(2)}" // Use null-aware operator
-                                              : "ETB ${actualFareAmount.toStringAsFixed(2)}", // Use null-aware operator here as well
-                                          style: const TextStyle(
-                                            fontSize: 18,
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
+                                  Text(
+                                    (tripDirectionDetailsInfo != null)
+                                        ? tripDirectionDetailsInfo!
+                                            .distanceTextString!
+                                        : "",
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(
-                                height: 5,
-                              ),
-                              Row(
+                            ),
+                          ],
+                        ),
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.time_to_leave,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            const SizedBox(
+                              width: 10,
+                            ),
+                            Expanded(
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Icon(
-                                    Icons.payment,
-                                    color: Colors.white,
-                                    size: 20,
+                                  Text(
+                                    strings.estimatedTime,
+                                    style: TextStyle(color: Colors.white),
                                   ),
-                                  const SizedBox(
-                                    width: 10,
-                                  ),
-                                  Expanded(
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          "Payment Method",
-                                          style: TextStyle(color: Colors.white),
-                                        ),
-                                        DropdownButton<String>(
-                                          value: selectedPaymentMethod,
-                                          dropdownColor: Colors.grey,
-                                          style: const TextStyle(
-                                              color: Colors.white),
-                                          icon: const Icon(
-                                            Icons.arrow_drop_down,
-                                            color: Colors.white,
-                                          ),
-                                          onChanged: (String? newValue) {
-                                            setState(() {
-                                              selectedPaymentMethod = newValue!;
-                                            });
-                                          },
-                                          items: <String>[
-                                            'Cash',
-                                            'Telebirr',
-                                          ].map<DropdownMenuItem<String>>(
-                                              (String value) {
-                                            return DropdownMenuItem<String>(
-                                              value: value,
-                                              child: Text(value),
-                                            );
-                                          }).toList(),
-                                        ),
-                                      ],
+                                  Text(
+                                    selectedVehicle == "Car"
+                                        ? estimatedTimeCar
+                                        : estimatedTime, // Fallback if estimatedTime is null
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(
-                                height: 5,
-                              ),
-                            ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        const Divider(
+                          thickness: 2.0,
+                        ),
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.grey,
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 10),
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.money_sharp,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(
+                                      width: 10,
+                                    ),
+                                    Expanded(
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            strings.fareFee,
+                                            style:
+                                                TextStyle(color: Colors.white),
+                                          ),
+                                          Text(
+                                            selectedVehicle == "Car"
+                                                ? "ETB ${actualFareAmountCar.toStringAsFixed(2)}" // Use null-aware operator
+                                                : "ETB ${actualFareAmount.toStringAsFixed(2)}", // Use null-aware operator here as well
+                                            style: const TextStyle(
+                                              fontSize: 18,
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(
+                                  height: 5,
+                                ),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.payment,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(
+                                      width: 10,
+                                    ),
+                                    Expanded(
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            strings.paymentMethodLabel,
+                                            style:
+                                                TextStyle(color: Colors.white),
+                                          ),
+                                          DropdownButton<String>(
+                                            value: selectedPaymentMethod,
+                                            dropdownColor: Colors.grey,
+                                            style: const TextStyle(
+                                                color: Colors.white),
+                                            icon: const Icon(
+                                              Icons.arrow_drop_down,
+                                              color: Colors.white,
+                                            ),
+                                            onChanged: (String? newValue) {
+                                              setState(() {
+                                                selectedPaymentMethod =
+                                                    newValue!;
+                                              });
+                                            },
+                                            items: [
+                                              DropdownMenuItem(
+                                                value: 'Cash',
+                                                child: Text(strings.cash),
+                                              ),
+                                              DropdownMenuItem(
+                                                value: 'Telebirr',
+                                                child: Text(strings.telebirr),
+                                              ),
+                                              DropdownMenuItem(
+                                                value: 'CBE Birr',
+                                                child: Text(strings.cbeBirr),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(
+                                  height: 5,
+                                ),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.schedule,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        scheduledFor == null
+                                            ? strings.bookForNow
+                                            : '${strings.scheduledFor}: ${MaterialLocalizations.of(context).formatMediumDate(scheduledFor!)} ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(scheduledFor!))}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _chooseScheduledTime,
+                                      child: Text(
+                                        scheduledFor == null
+                                            ? strings.schedule
+                                            : strings.change,
+                                      ),
+                                    ),
+                                    if (scheduledFor != null)
+                                      IconButton(
+                                        onPressed: () {
+                                          setState(() => scheduledFor = null);
+                                        },
+                                        icon: const Icon(
+                                          Icons.close,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      const Divider(
-                        thickness: 2.0,
-                      ),
-                      const SizedBox(
-                        height: 3,
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: SizedBox(
-                              height: 50,
-                              child: BidDialogWidget(
-                                initialFareAmount: actualFareAmount,
-                                onBidAmountChanged: (bidAmountNew) {
-                                  setState(() {
-                                    bidAmount = bidAmountNew;
-                                  });
-                                },
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        const Divider(
+                          thickness: 2.0,
+                        ),
+                        const SizedBox(
+                          height: 3,
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: SizedBox(
+                                height: 50,
+                                child: BidDialogWidget(
+                                  initialFareAmount: actualFareAmount,
+                                  onBidAmountChanged: (bidAmountNew) {
+                                    setState(() {
+                                      bidAmount = bidAmountNew;
+                                    });
+                                  },
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child: SizedBox(
-                              height: 50,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(15),
+                            const SizedBox(
+                              width: 10,
+                            ),
+                            Expanded(
+                              child: SizedBox(
+                                height: 50,
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(15),
+                                    ),
                                   ),
+                                  child: Text(
+                                    strings.findDriver,
+                                    style: TextStyle(color: Colors.black),
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      stateOfApp = "requesting";
+                                      displayRequestContainer();
+                                    });
+                                  },
                                 ),
-                                child: const Text(
-                                  "Find Driver",
-                                  style: TextStyle(color: Colors.black),
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    stateOfApp = "requesting";
-                                    displayRequestContainer();
-
-                                    //get nearest available online drivers
-                                    availableNearbyOnlineDriversList =
-                                        List<OnlineNearbyDrivers>.from(
-                                            ManageDriversMethods
-                                                .nearbyOnlineDriversList);
-
-                                    //search driver
-                                    searchDriver();
-                                  });
-                                },
                               ),
-                            ),
-                          )
-                        ],
-                      ),
-                    ],
+                            )
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
             ),
 
             ///request container
@@ -2120,8 +2270,8 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(
                         height: 12,
                       ),
-                      const Text(
-                        "Searhing For Nearset Drivers..",
+                      Text(
+                        strings.searchingDrivers,
                         style: TextStyle(color: Colors.white),
                       ),
                       const SizedBox(
@@ -2211,6 +2361,17 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ],
                       ),
+                      if (isDeliveryMode &&
+                          generatedDeliveryOtp.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '${strings.recipientPinLabel}: $generatedDeliveryOtp',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                       const SizedBox(
                         height: 19,
                       ),
@@ -2310,10 +2471,54 @@ class _HomePageState extends State<HomePage> {
                                 const SizedBox(
                                   height: 11,
                                 ),
-                                const Text(
-                                  "Call",
-                                  style: TextStyle(
+                                Text(
+                                  strings.call,
+                                  style: const TextStyle(
                                     color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 36),
+                                GestureDetector(
+                                  onTap: activeTripId.isEmpty
+                                      ? null
+                                      : () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => TripChatPage(
+                                                tripId: activeTripId,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        height: 50,
+                                        width: 50,
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(
+                                            Radius.circular(25),
+                                          ),
+                                          border: Border.all(
+                                            width: 1,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.chat_bubble_outline,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 11),
+                                      Text(
+                                        strings.chatLabel,
+                                        style: const TextStyle(
+                                            color: Colors.white),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],

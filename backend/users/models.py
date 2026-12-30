@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 import uuid
+from decimal import Decimal
 
 class User(AbstractUser):
     ROLE_CHOICES = (
@@ -21,6 +22,18 @@ class User(AbstractUser):
     last_cancellation_reset = models.DateTimeField(null=True, blank=True)
     is_temporarily_blocked = models.BooleanField(default=False)
     block_until = models.DateTimeField(null=True, blank=True)
+    cancellation_review_required = models.BooleanField(default=False)
+    cancellation_review_triggered_at = models.DateTimeField(null=True, blank=True)
+    cancellation_review_trigger_count = models.IntegerField(default=0)
+    cancellation_reviewed_at = models.DateTimeField(null=True, blank=True)
+    cancellation_reviewed_by = models.ForeignKey(
+        'self',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='cancellation_reviews',
+    )
+    cancellation_review_note = models.TextField(blank=True)
     referral_code = models.CharField(max_length=10, unique=True, null=True, blank=True)
     referred_by = models.ForeignKey(
         'self',
@@ -30,6 +43,11 @@ class User(AbstractUser):
         related_name='referrals',
     )
     referral_bonus_etb = models.FloatField(default=0.0)
+    wallet_balance_etb = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def generate_referral_code(self):
@@ -45,6 +63,29 @@ class User(AbstractUser):
 
     def __str__(self):
         return f"{self.username} ({self.role})"
+
+
+class WalletTransaction(models.Model):
+    TRANSACTION_TYPES = (
+        ('referral_credit', 'Referral Credit'),
+        ('trip_discount', 'Trip Wallet Discount'),
+        ('trip_discount_refund', 'Trip Wallet Discount Refund'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='wallet_transactions',
+    )
+    transaction_type = models.CharField(max_length=32, choices=TRANSACTION_TYPES)
+    amount_etb = models.DecimalField(max_digits=10, decimal_places=2)
+    description = models.CharField(max_length=255)
+    idempotency_key = models.CharField(max_length=100, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
 
 
 class DriverProfile(models.Model):
@@ -73,6 +114,7 @@ class DriverProfile(models.Model):
     current_longitude = models.FloatField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)  # STEP 6: Track last activity
     last_oil_change_date = models.DateField(null=True, blank=True)
+    last_oil_change_reminder_for = models.DateField(null=True, blank=True)
     vehicle_inspection_expiry = models.DateField(null=True, blank=True)
     insurance_renewal_date = models.DateField(null=True, blank=True)
     average_rating = models.FloatField(default=5.0)

@@ -29,24 +29,59 @@ class ApiService {
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      return {'statusCode': 401, 'data': {'error': 'No Firebase user is signed in.'}};
+      return {
+        'statusCode': 401,
+        'data': {'error': 'No Firebase user is signed in.'}
+      };
     }
     try {
       final idToken = await user.getIdToken(true);
-      final response = await http.post(
-        Uri.parse('$baseUrl/auth/firebase/exchange/'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'id_token': idToken, 'role': role}),
-      ).timeout(const Duration(seconds: 30));
-      final data = jsonDecode(response.body);
-      if (response.statusCode == 200 && data['tokens'] != null) {
-        await setToken(data['tokens']['access']);
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/firebase/exchange/'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'id_token': idToken, 'role': role}),
+          )
+          .timeout(const Duration(seconds: 30));
+      final dynamic decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        return {
+          'statusCode': response.statusCode,
+          'data': {
+            'error':
+                'Backend returned an unexpected response (HTTP ${response.statusCode}).'
+          }
+        };
+      }
+      if (decoded is! Map<String, dynamic>) {
+        return {
+          'statusCode': 502,
+          'data': {'error': 'Backend returned an invalid response.'}
+        };
+      }
+      final data = decoded;
+      if (response.statusCode == 200) {
+        final tokens = data['tokens'];
+        if (tokens is! Map<String, dynamic> ||
+            tokens['access'] is! String ||
+            tokens['refresh'] is! String) {
+          return {
+            'statusCode': 502,
+            'data': {'error': 'Backend response did not include valid session tokens.'}
+          };
+        }
+        await setToken(tokens['access'] as String);
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('jwt_refresh_token', data['tokens']['refresh']);
+        await prefs.setString('jwt_refresh_token', tokens['refresh'] as String);
       }
       return {'statusCode': response.statusCode, 'data': data};
     } catch (e) {
-      return {'statusCode': 500, 'data': {'error': 'Backend session exchange failed: $e'}};
+      return {
+        'statusCode': 500,
+        'data': {'error': 'Backend session exchange failed: $e'}
+      };
     }
   }
 
@@ -72,11 +107,13 @@ class ApiService {
       return;
     }
 
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/token/refresh/'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'refresh': refresh}),
-    ).timeout(const Duration(seconds: 30));
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/auth/token/refresh/'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refresh': refresh}),
+        )
+        .timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) {
       await prefs.remove('jwt_access_token');
       await prefs.remove('jwt_refresh_token');
@@ -96,6 +133,25 @@ class ApiService {
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token',
     };
+  }
+
+  static Future<Map<String, dynamic>> registerFcmToken(String token) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/notifications/tokens/register/'),
+            headers: await _authHeaders(),
+            body: jsonEncode({'token': token, 'device_type': 'android'}),
+          )
+          .timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      return {'statusCode': response.statusCode, 'data': data};
+    } catch (error) {
+      return {
+        'statusCode': 500,
+        'data': {'error': 'FCM token registration failed: $error'}
+      };
+    }
   }
 
   // ── Auth ──────────────────────────────────────────────────────────────────
@@ -185,8 +241,7 @@ class ApiService {
       double lat, double lng) async {
     try {
       final response = await http
-          .get(
-              Uri.parse('$baseUrl/gis/landmarks/nearest/?lat=$lat&lng=$lng'))
+          .get(Uri.parse('$baseUrl/gis/landmarks/nearest/?lat=$lat&lng=$lng'))
           .timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -235,11 +290,13 @@ class ApiService {
     required double pickupLng,
     required double dropoffLat,
     required double dropoffLng,
+    String? packageNote,
     String? recipientName,
     String? recipientPhone,
     String? scheduledFor,
     bool insuranceOpted = false,
     String paymentMethod = 'cash',
+    double? bidAmount,
   }) async {
     try {
       final headers = await _authHeaders();
@@ -255,15 +312,20 @@ class ApiService {
               'pickup_longitude': pickupLng,
               'dropoff_latitude': dropoffLat,
               'dropoff_longitude': dropoffLng,
+              if (packageNote != null) 'package_note': packageNote,
               if (recipientName != null) 'recipient_name': recipientName,
               if (recipientPhone != null) 'recipient_phone': recipientPhone,
               'payment_method': paymentMethod,
               'insurance_opted': insuranceOpted,
+              if (bidAmount != null) 'bid_amount_etb': bidAmount,
               if (scheduledFor != null) 'scheduled_for': scheduledFor,
             }),
           )
           .timeout(const Duration(seconds: 60));
-      return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body)
+      };
     } catch (e) {
       return {
         'statusCode': 500,
@@ -273,14 +335,59 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>?> getTripStatus(String tripId) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .get(Uri.parse('$baseUrl/trips/$tripId/'), headers: headers)
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw StateError('Trip status request failed (${response.statusCode}).');
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Trip status response is invalid.');
+    }
+    return data;
+  }
+
+  static Future<Map<String, dynamic>> confirmTripPayment(
+      String tripId, String paymentMethod) async {
     try {
       final headers = await _authHeaders();
       final response = await http
-          .get(Uri.parse('$baseUrl/trips/$tripId/receipt/'), headers: headers)
-          .timeout(const Duration(seconds: 20));
-      if (response.statusCode == 200) return jsonDecode(response.body);
-    } catch (_) {}
-    return null;
+          .post(
+            Uri.parse('$baseUrl/trips/$tripId/payment/'),
+            headers: headers,
+            body: jsonEncode({'payment_method': paymentMethod}),
+          )
+          .timeout(const Duration(seconds: 30));
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body),
+      };
+    } catch (e) {
+      return {
+        'statusCode': 500,
+        'data': {'error': 'Network error: $e'},
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> confirmFareAdjustment(
+    String tripId,
+    String action,
+  ) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/trips/$tripId/fare-adjustment/'),
+          headers: headers,
+          body: jsonEncode({'action': action}),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body),
+    };
   }
 
   static Future<Map<String, dynamic>> cancelTrip(
@@ -294,7 +401,10 @@ class ApiService {
             body: jsonEncode({'reason': reason}),
           )
           .timeout(const Duration(seconds: 30));
-      return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body)
+      };
     } catch (e) {
       return {
         'statusCode': 500,
@@ -304,14 +414,18 @@ class ApiService {
   }
 
   static Future<List<dynamic>> getTripHistory() async {
-    try {
-      final headers = await _authHeaders();
-      final response = await http
-          .get(Uri.parse('$baseUrl/trips/history/'), headers: headers)
-          .timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) return jsonDecode(response.body);
-    } catch (_) {}
-    return [];
+    final headers = await _authHeaders();
+    final response = await http
+        .get(Uri.parse('$baseUrl/trips/history/'), headers: headers)
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw StateError('Trip history request failed (${response.statusCode}).');
+    }
+    final data = jsonDecode(response.body);
+    if (data is! List<dynamic>) {
+      throw const FormatException('Trip history response is invalid.');
+    }
+    return data;
   }
 
   static Future<Map<String, dynamic>> getTripReceipt(String tripId) async {
@@ -337,7 +451,10 @@ class ApiService {
             body: jsonEncode({'score': score, 'comment': comment}),
           )
           .timeout(const Duration(seconds: 30));
-      return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body)
+      };
     } catch (e) {
       return {
         'statusCode': 500,
@@ -357,7 +474,10 @@ class ApiService {
             body: jsonEncode({'latitude': lat, 'longitude': lng}),
           )
           .timeout(const Duration(seconds: 30));
-      return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body)
+      };
     } catch (e) {
       return {
         'statusCode': 500,
@@ -372,6 +492,7 @@ class ApiService {
     String? tripType,
     String? paymentMethod,
     String? status,
+    double? minDriverRating,
   }) async {
     final headers = await _authHeaders();
     final params = <String, String>{};
@@ -380,15 +501,29 @@ class ApiService {
     if (tripType != null) params['trip_type'] = tripType;
     if (paymentMethod != null) params['payment_method'] = paymentMethod;
     if (status != null) params['status'] = status;
-    final uri = Uri.parse('$baseUrl/trips/history/filtered/').replace(queryParameters: params);
-    final response = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
-    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+    if (minDriverRating != null) {
+      params['min_driver_rating'] = minDriverRating.toString();
+    }
+    final uri = Uri.parse('$baseUrl/trips/history/filtered/')
+        .replace(queryParameters: params);
+    final response = await http
+        .get(uri, headers: headers)
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
   }
 
   static Future<Map<String, dynamic>> getFavorites() async {
     final headers = await _authHeaders();
-    final response = await http.get(Uri.parse('$baseUrl/auth/favorites/'), headers: headers).timeout(const Duration(seconds: 30));
-    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+    final response = await http
+        .get(Uri.parse('$baseUrl/auth/favorites/'), headers: headers)
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
   }
 
   static Future<Map<String, dynamic>> addFavorite({
@@ -398,43 +533,101 @@ class ApiService {
     required double longitude,
   }) async {
     final headers = await _authHeaders();
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/favorites/'),
-      headers: headers,
-      body: jsonEncode({
-        'nickname': nickname,
-        'landmark_name': landmarkName,
-        'latitude': latitude,
-        'longitude': longitude,
-      }),
-    ).timeout(const Duration(seconds: 30));
-    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/auth/favorites/'),
+          headers: headers,
+          body: jsonEncode({
+            'nickname': nickname,
+            'landmark_name': landmarkName,
+            'latitude': latitude,
+            'longitude': longitude,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
+  }
+
+  static Future<Map<String, dynamic>> deleteFavorite(String favoriteId) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .delete(
+          Uri.parse('$baseUrl/auth/favorites/').replace(
+            queryParameters: {'id': favoriteId},
+          ),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
   }
 
   static Future<Map<String, dynamic>> applyReferral(String referralCode) async {
     final headers = await _authHeaders();
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/referral/apply/'),
-      headers: headers,
-      body: jsonEncode({'referral_code': referralCode}),
-    ).timeout(const Duration(seconds: 30));
-    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/auth/referral/apply/'),
+          headers: headers,
+          body: jsonEncode({'referral_code': referralCode}),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
   }
 
-  static Future<Map<String, dynamic>?> getTripChat(String tripId) async {
+  static Future<Map<String, dynamic>> getReferralStatus() async {
     final headers = await _authHeaders();
-    final response = await http.get(Uri.parse('$baseUrl/trips/$tripId/chat/'), headers: headers).timeout(const Duration(seconds: 30));
-    if (response.statusCode == 200) return jsonDecode(response.body);
-    return null;
+    final response = await http
+        .get(Uri.parse('$baseUrl/auth/referral/status/'), headers: headers)
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
   }
 
-  static Future<Map<String, dynamic>> sendTripChat(String tripId, String message) async {
+  static Future<List<dynamic>> getTripChat(String tripId) async {
     final headers = await _authHeaders();
-    final response = await http.post(
-      Uri.parse('$baseUrl/trips/$tripId/chat/'),
-      headers: headers,
-      body: jsonEncode({'message': message}),
-    ).timeout(const Duration(seconds: 30));
-    return {'statusCode': response.statusCode, 'data': jsonDecode(response.body)};
+    final response = await http
+        .get(Uri.parse('$baseUrl/trips/$tripId/chat/'), headers: headers)
+        .timeout(const Duration(seconds: 30));
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['error']?.toString() : null;
+      throw StateError(message ?? 'Could not load trip messages.');
+    }
+    if (data is! List) {
+      throw StateError('The trip messages response was invalid.');
+    }
+    return data;
+  }
+
+  static Future<Map<String, dynamic>> sendTripChat(
+    String tripId,
+    String message, {
+    bool isQuickReply = false,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/trips/$tripId/chat/'),
+          headers: headers,
+          body: jsonEncode({
+            'message': message,
+            'is_quick_reply': isQuickReply,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body)
+    };
   }
 }

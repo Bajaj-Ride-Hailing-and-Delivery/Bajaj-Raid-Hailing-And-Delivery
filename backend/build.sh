@@ -13,4 +13,7 @@ python manage.py collectstatic --no-input
 echo "Running database migrations..."
 python manage.py migrate --no-input
 
+echo "Seeding required Debre Markos landmarks, road network, and tariff data..."
+python manage.py seed_data
+
 echo "Build complete!"

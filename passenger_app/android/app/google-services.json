@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "355459835773",
+    "firebase_url": "https://bajajridehailing-default-rtdb.firebaseio.com",
     "project_id": "bajajridehailing",
     "storage_bucket": "bajajridehailing.firebasestorage.app"
   },
@@ -12,7 +13,20 @@
           "package_name": "com.smartbajaj.driver.driver_app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "355459835773-i6q62umipepbhqh0ep3gr1aaebs9nsmn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.smartbajaj.driver.driver_app",
+            "certificate_hash": "e1abfde43f39c3c915370d6e1f253f54f2dc6b61"
+          }
+        },
+        {
+          "client_id": "355459835773-lkme8o7ps38hgjm2psgf4ej6js911b0n.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAPdwm60lEcV-Z66lHPrL-fu3gjfhJUFr8"
@@ -20,7 +34,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "355459835773-lkme8o7ps38hgjm2psgf4ej6js911b0n.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     },
@@ -31,7 +50,20 @@
           "package_name": "com.smartbajaj.passenger.passenger_app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "355459835773-ei9e8qi64io277oo10p0gfa3blenib9v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.smartbajaj.passenger.passenger_app",
+            "certificate_hash": "e1abfde43f39c3c915370d6e1f253f54f2dc6b61"
+          }
+        },
+        {
+          "client_id": "355459835773-lkme8o7ps38hgjm2psgf4ej6js911b0n.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAPdwm60lEcV-Z66lHPrL-fu3gjfhJUFr8"
@@ -39,7 +71,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "355459835773-lkme8o7ps38hgjm2psgf4ej6js911b0n.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

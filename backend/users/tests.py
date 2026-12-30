@@ -1,11 +1,14 @@
 import os
 from io import StringIO
+from datetime import timedelta
+from decimal import Decimal
 from django.test import TestCase
 from django.core.management import call_command, CommandError
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
 from unittest.mock import patch
-from users.models import User, DriverProfile, DriverDocument
+from users.models import DriverDocument, DriverProfile, User, WalletTransaction
 
 class UserAuthSecurityTests(APITestCase):
 
@@ -74,6 +77,7 @@ class FeatureUserApiTests(APITestCase):
         self.passenger.generate_referral_code()
         self.client.force_authenticate(self.passenger)
 
+
     def test_login_accepts_registered_email(self):
         admin = User.objects.create_user(
             username='municipal-admin',
@@ -120,6 +124,22 @@ class FeatureUserApiTests(APITestCase):
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['bonus_received'], 10.0)
+        self.passenger.refresh_from_db()
+        referrer.refresh_from_db()
+        self.assertEqual(self.passenger.wallet_balance_etb, Decimal('10.00'))
+        self.assertEqual(referrer.wallet_balance_etb, Decimal('10.00'))
+        self.assertEqual(WalletTransaction.objects.count(), 2)
+
+        response = self.client.get('/api/auth/referral/status/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['wallet_balance_etb'], Decimal('10.00'))
+        self.assertEqual(len(response.data['wallet_transactions']), 1)
+
+        response = self.client.post('/api/auth/referral/apply/', {
+            'referral_code': referrer.referral_code,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(WalletTransaction.objects.count(), 2)
 
     def test_driver_heartbeat_requires_approved_profile(self):
         driver_user = User.objects.create_user(
@@ -144,6 +164,36 @@ class FeatureUserApiTests(APITestCase):
             'is_online': True,
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_approved_driver_can_update_only_maintenance_dates(self):
+        driver_user = User.objects.create_user(
+            username='+251922700702',
+            phone_number='+251922700702',
+            password='password123',
+            role='driver',
+        )
+        profile = DriverProfile.objects.create(
+            user=driver_user,
+            full_name='Maintenance Driver',
+            phone_number='+251922700702',
+            license_number='DL-702',
+            kebele_id_number='K-702',
+            vehicle_plate='3-702',
+            status='approved',
+        )
+        self.client.force_authenticate(driver_user)
+
+        response = self.client.patch('/api/auth/profile/', {
+            'driver_profile': {'last_oil_change_date': '2025-01-15'},
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        profile.refresh_from_db()
+        self.assertEqual(str(profile.last_oil_change_date), '2025-01-15')
+
+        response = self.client.patch('/api/auth/profile/', {
+            'driver_profile': {'vehicle_plate': '3-999'},
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_pending_driver_can_update_registration_profile(self):
         driver_user = User.objects.create_user(
@@ -257,6 +307,65 @@ class InitialAdminCommandTests(TestCase):
         self.assertEqual(admin.role, 'admin')
         self.assertTrue(admin.check_password('Old!Secret-29-Delta'))
 
+    def test_explicit_reset_secures_an_existing_seeded_admin(self):
+        admin = User.objects.create_superuser(
+            username='admin',
+            email='demo@example.com',
+            password='adminpassword123',
+            role='admin',
+        )
+        admin.is_active = False
+        admin.save(update_fields=['is_active'])
+        password = 'New!Secret-73-Omega'
+        with patch.dict(os.environ, {
+            'DJANGO_ADMIN_USERNAME': 'admin',
+            'DJANGO_ADMIN_EMAIL': 'admin@debremarkos.gov.et',
+            'DJANGO_ADMIN_PASSWORD': password,
+        }, clear=True):
+            call_command('create_admin', '--reset-existing-password', stdout=StringIO())
+
+        admin.refresh_from_db()
+        self.assertTrue(admin.is_active)
+        self.assertEqual(admin.email, 'admin@debremarkos.gov.et')
+        self.assertTrue(admin.check_password(password))
+
+    def test_retire_demo_accounts_keeps_selected_admin_and_takes_driver_offline(self):
+        admin = User.objects.create_superuser(
+            username='admin',
+            email='admin@example.com',
+            password='Strong!Admin-29',
+        )
+        passenger = User.objects.create_user(
+            username='passenger', password='password123', role='passenger',
+        )
+        driver_user = User.objects.create_user(
+            username='driver', password='password123', role='driver',
+        )
+        profile = DriverProfile.objects.create(
+            user=driver_user,
+            full_name='Demo Driver',
+            phone_number='',
+            license_number='',
+            kebele_id_number='',
+            vehicle_plate='',
+            is_online=True,
+        )
+
+        call_command(
+            'retire_demo_accounts',
+            '--keep-username', 'admin',
+            stdout=StringIO(),
+        )
+
+        admin.refresh_from_db()
+        passenger.refresh_from_db()
+        driver_user.refresh_from_db()
+        profile.refresh_from_db()
+        self.assertTrue(admin.is_active)
+        self.assertFalse(passenger.is_active)
+        self.assertFalse(driver_user.is_active)
+        self.assertFalse(profile.is_online)
+
 
 class InactiveDriverCommandTests(TestCase):
     def test_marks_online_driver_without_heartbeat_offline(self):
@@ -280,3 +389,38 @@ class InactiveDriverCommandTests(TestCase):
 
         profile.refresh_from_db()
         self.assertFalse(profile.is_online)
+
+
+class MaintenanceReminderTests(TestCase):
+    @patch('users.management.commands.send_maintenance_reminders.fcm_service.send_to_user')
+    def test_oil_change_reminder_is_sent_once_per_recorded_change(self, send):
+        send.return_value = {'success': 1, 'failure': 0}
+        user = User.objects.create_user(
+            username='+251922800801',
+            phone_number='+251922800801',
+            password='password123',
+            role='driver',
+        )
+        last_change = timezone.localdate() - timedelta(days=90)
+        profile = DriverProfile.objects.create(
+            user=user,
+            full_name='Maintenance Driver',
+            phone_number=user.phone_number,
+            license_number='DL-OIL-1',
+            kebele_id_number='K-OIL-1',
+            vehicle_plate='3-AM-OIL1',
+            last_oil_change_date=last_change,
+        )
+
+        call_command('send_maintenance_reminders')
+        profile.refresh_from_db()
+        self.assertEqual(profile.last_oil_change_reminder_for, last_change)
+        self.assertEqual(send.call_count, 1)
+
+        call_command('send_maintenance_reminders')
+        self.assertEqual(send.call_count, 1)
+
+        profile.last_oil_change_date = timezone.localdate() - timedelta(days=1)
+        profile.save(update_fields=['last_oil_change_date'])
+        profile.refresh_from_db()
+        self.assertEqual(profile.last_oil_change_reminder_for, last_change)

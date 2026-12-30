@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/methods/common_method.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../providers/registration_provider.dart';
 
 class SelfieWithCnincUpdateScreen extends StatefulWidget {
@@ -22,17 +23,21 @@ class _SelfieWithCnincUpdateScreenState
   @override
   Widget build(BuildContext context) {
     final _formKey = GlobalKey<FormState>();
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Selfie with Kebele ID (የራስ ፎቶ ከመታወቂያ ጋር)'),
+          title: Text(strings.selfieWithIdTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -45,10 +50,10 @@ class _SelfieWithCnincUpdateScreenState
                 // Kebele ID Selfie Upload
                 _buildImagePicker(
                     context,
-                    'Kebele ID Confirmation (የመታወቂያ ማረጋገጫ)',
+                    strings.selfieWithIdTitle,
                     registrationProvider.cnicWithSelfieImage,
                     registrationProvider.pickCnincImageWithSelfie,
-                    'Bring your Kebele / National ID in front of you and take a photo as an example. The photo should clearly show your face and ID card. (የቀበሌ መታወቂያዎን ይዘው ፊትዎ እና መታወቂያው በግልጽ እንዲታዩ ፎቶ ያንሱ)' // Pick image when button is pressed
+                    strings.selfieWithIdInstructions
                     ),
                 const SizedBox(height: 16),
 
@@ -64,7 +69,7 @@ class _SelfieWithCnincUpdateScreenState
                                   await registrationProvider
                                       .updateSelfieWithCnincInfo(context);
                                   commonMethods.displaySnackBar(
-                                      "Data has been updated.", context);
+                                      strings.dataUpdated, context);
                                 } catch (e) {
                                   print("Error while saving data: $e");
                                 } finally {}
@@ -80,8 +85,10 @@ class _SelfieWithCnincUpdateScreenState
                         ? const CircularProgressIndicator(
                             color: Colors.black,
                           )
-                        : const Text('Update',
-                            style: TextStyle(color: Colors.white)),
+                        : Text(
+                            strings.updateAction,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                   ),
                 ),
               ],
@@ -95,6 +102,7 @@ class _SelfieWithCnincUpdateScreenState
 
 Widget _buildImagePickerFront(BuildContext context, String label,
     XFile? imageFile, VoidCallback onPressed) {
+  final strings = AppLocalizations.of(context)!;
   return Container(
     decoration: BoxDecoration(
       border: Border.all(color: Colors.black12),
@@ -131,9 +139,9 @@ Widget _buildImagePickerFront(BuildContext context, String label,
               Icons.camera_alt,
               color: Colors.black87,
             ),
-            label: const Text(
-              'Add a photo',
-              style: TextStyle(color: Colors.black87),
+            label: Text(
+              strings.addPhoto,
+              style: const TextStyle(color: Colors.black87),
             ),
           ),
         ),
@@ -147,6 +155,7 @@ Widget _buildImagePickerFront(BuildContext context, String label,
 
 Widget _buildImagePicker(BuildContext context, String label, XFile? imageFile,
     VoidCallback onPressed, String description) {
+  final strings = AppLocalizations.of(context)!;
   return Container(
     decoration: BoxDecoration(
       border: Border.all(color: Colors.black12),
@@ -178,9 +187,9 @@ Widget _buildImagePicker(BuildContext context, String label, XFile? imageFile,
           child: TextButton.icon(
             onPressed: onPressed,
             icon: const Icon(Icons.camera_alt, color: Colors.black87),
-            label: const Text(
-              'Add a photo',
-              style: TextStyle(color: Colors.black87),
+            label: Text(
+              strings.addPhoto,
+              style: const TextStyle(color: Colors.black87),
             ),
           ),
         ),

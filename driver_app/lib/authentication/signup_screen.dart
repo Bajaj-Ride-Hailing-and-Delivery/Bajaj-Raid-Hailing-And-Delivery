@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:driver_app/methods/common_method.dart';
 import 'package:driver_app/pages/dashboard.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
 import '../widgets/loading_dialog.dart';
 import 'login_screen.dart';
 
@@ -39,28 +40,30 @@ class _SignUpScreenState extends State<SignUpScreen> {
     {
       signUpFormValidation();
     } else {
-      cMethods.displaySnackBar("Please choose image first.", context);
+      cMethods.displaySnackBar(
+          AppLocalizations.of(context)!.chooseImageFirst, context);
     }
   }
 
   signUpFormValidation() {
-    if (userNameTextEditingController.text.trim().length < 3) {
+    final strings = AppLocalizations.of(context)!;
+    if (userNameTextEditingController.text.trim().length < 4) {
       cMethods.displaySnackBar(
-          "your name must be atleast 4 or more characters.", context);
-    } else if (userPhoneTextEditingController.text.trim().length < 7) {
+          strings.nameMinimumLength, context);
+    } else if (userPhoneTextEditingController.text.trim().length < 8) {
       cMethods.displaySnackBar(
-          "your phone number must be atleast 8 or more characters.", context);
+          strings.phoneMinimumLength, context);
     } else if (!emailTextEditingController.text.contains("@")) {
-      cMethods.displaySnackBar("please write valid email.", context);
-    } else if (passwordTextEditingController.text.trim().length < 5) {
+      cMethods.displaySnackBar(strings.validEmailRequired, context);
+    } else if (passwordTextEditingController.text.trim().length < 6) {
       cMethods.displaySnackBar(
-          "your password must be atleast 6 or more characters.", context);
+          strings.passwordMinimumLength, context);
     } else if (vehicleModelTextEditingController.text.trim().isEmpty) {
-      cMethods.displaySnackBar("please write your car model", context);
+      cMethods.displaySnackBar(strings.vehicleModelRequired, context);
     } else if (vehicleColorTextEditingController.text.trim().isEmpty) {
-      cMethods.displaySnackBar("please write your car color.", context);
+      cMethods.displaySnackBar(strings.vehicleColorRequired, context);
     } else if (vehicleNumberTextEditingController.text.isEmpty) {
-      cMethods.displaySnackBar("please write your car number.", context);
+      cMethods.displaySnackBar(strings.vehicleNumberRequired, context);
     } else {
       uploadImageToStorage();
     }
@@ -83,12 +86,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   registerNewDriver() async {
+    final strings = AppLocalizations.of(context)!;
     try {
       showDialog(
         context: context,
         barrierDismissible: false,
         builder: (BuildContext context) =>
-            const LoadingDialog(messageText: "Registering your account..."),
+            LoadingDialog(messageText: strings.registeringAccount),
       );
 
       final User? userFirebase =
@@ -144,6 +148,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Scaffold(
       body: SingleChildScrollView(
         child: Padding(
@@ -183,8 +188,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 onTap: () {
                   chooseImageFromGallery();
                 },
-                child: const Text(
-                  "Choose Image",
+                child: Text(
+                  strings.chooseImage,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -200,9 +205,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     TextField(
                       controller: userNameTextEditingController,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Name",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.firstNameField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -217,9 +222,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     TextField(
                       controller: userPhoneTextEditingController,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Phone",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.phoneNumberField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -234,9 +239,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     TextField(
                       controller: emailTextEditingController,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: "Your Email",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.emailField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -252,9 +257,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       controller: passwordTextEditingController,
                       obscureText: true,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Password",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.passwordField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -269,9 +274,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     TextField(
                       controller: vehicleModelTextEditingController,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Car Model",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.vehicleModelField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -286,9 +291,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     TextField(
                       controller: vehicleColorTextEditingController,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Car Color",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.vehicleColorField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -303,9 +308,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     TextField(
                       controller: vehicleNumberTextEditingController,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Car Number",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.vehicleNumberField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -325,7 +330,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           backgroundColor: Colors.purple,
                           padding: const EdgeInsets.symmetric(
                               horizontal: 80, vertical: 10)),
-                      child: const Text("Sign Up"),
+                      child: Text(strings.signUpAction),
                     ),
                   ],
                 ),
@@ -341,8 +346,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   Navigator.push(context,
                       MaterialPageRoute(builder: (c) => const LoginScreen()));
                 },
-                child: const Text(
-                  "Already have an Account? Login Here",
+                child: Text(
+                  strings.alreadyHaveAccountLogin,
                   style: TextStyle(
                     color: Colors.grey,
                   ),

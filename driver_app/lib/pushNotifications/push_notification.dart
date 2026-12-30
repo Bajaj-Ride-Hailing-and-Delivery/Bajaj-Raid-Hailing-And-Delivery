@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -7,29 +8,68 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_notification_channel/flutter_notification_channel.dart';
 import 'package:flutter_notification_channel/notification_importance.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../global/global.dart';
 import '../main.dart';
 import '../models/trip_details.dart';
+import '../pages/chat/trip_chat_page.dart';
+import '../pages/newTrip/new_trip_page.dart';
+import '../services/api_service.dart';
 import '../widgets/notification_dialog.dart';
 
 class PushNotificationSystem {
   FirebaseMessaging firebaseCloudMessaging = FirebaseMessaging.instance;
-  Future<String?> generateDeviceRegistrationToken() async {
-    String? deviceRecognitionToken = await firebaseCloudMessaging.getToken();
+  static StreamSubscription<String>? _tokenRefreshSubscription;
 
-    DatabaseReference referenceOnlineDriver = FirebaseDatabase.instance
-        .ref()
-        .child("drivers")
-        .child(FirebaseAuth.instance.currentUser!.uid)
-        .child("deviceToken");
-    referenceOnlineDriver.set(deviceRecognitionToken);
-    firebaseCloudMessaging.subscribeToTopic("drivers");
-    firebaseCloudMessaging.subscribeToTopic("users");
-    return null;
+  Future<String?> generateDeviceRegistrationToken() async {
+    try {
+      await firebaseCloudMessaging.requestPermission();
+      final deviceRecognitionToken = await firebaseCloudMessaging.getToken();
+      if (deviceRecognitionToken != null) {
+        await _registerFcmToken(deviceRecognitionToken);
+        await _updateRealtimeDatabaseToken(deviceRecognitionToken);
+      }
+
+      _tokenRefreshSubscription ??=
+          firebaseCloudMessaging.onTokenRefresh.listen(_updateToken);
+
+      await firebaseCloudMessaging.subscribeToTopic('drivers');
+      await firebaseCloudMessaging.subscribeToTopic('users');
+      return deviceRecognitionToken;
+    } catch (error, stackTrace) {
+      log('Could not initialize driver push notifications: $error',
+          stackTrace: stackTrace);
+      return null;
+    }
   }
 
-  startListeningForNewNotification(BuildContext context) async {
+  Future<void> _updateToken(String token) async {
+    try {
+      await _registerFcmToken(token);
+      await _updateRealtimeDatabaseToken(token);
+    } catch (error, stackTrace) {
+      log('Could not update driver push token: $error', stackTrace: stackTrace);
+    }
+  }
+
+  Future<void> _updateRealtimeDatabaseToken(String token) async {
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser == null) return;
+    await FirebaseDatabase.instance
+        .ref()
+        .child('drivers')
+        .child(firebaseUser.uid)
+        .child('deviceToken')
+        .set(token);
+  }
+
+  Future<void> _registerFcmToken(String token) async {
+    final response = await ApiService.registerFcmToken(token);
+    if (response['statusCode'] != 201) {
+      log('FCM token registration failed: ${response['data']}');
+    }
+  }
+
+  startListeningForNewNotification() async {
     var result = await FlutterNotificationChannel().registerNotificationChannel(
       description: 'Debre Markos Smart Taxi Trip Alerts',
       id: 'smartTaxiChannel',
@@ -40,115 +80,107 @@ class PushNotificationSystem {
     log('\nNotification Channel Result: $result');
 
     //Terminated
-    FirebaseMessaging.instance
-        .getInitialMessage()
-        .then((RemoteMessage? messageRemote) {
-      if (messageRemote != null) {
-        String tripID = messageRemote.data["tripID"];
-        print(tripID);
-        retrieveTripRequestInfo(tripID, context);
-      }
+    FirebaseMessaging.instance.getInitialMessage().then((messageRemote) {
+      handleRemoteMessage(messageRemote, openChat: true);
     });
     //Foreground
     FirebaseMessaging.onMessage.listen((RemoteMessage? messageRemote) {
-      if (messageRemote != null) {
-        String tripID = messageRemote.data["tripID"];
-        print(tripID);
-        retrieveTripRequestInfo(tripID, context);
-      }
+      handleRemoteMessage(messageRemote);
     });
 
     //Background
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage? messageRemote) {
-      if (messageRemote != null) {
-        String tripID = messageRemote.data["tripID"];
-        print(tripID);
-        retrieveTripRequestInfo(tripID, context);
-      }
+      handleRemoteMessage(messageRemote, openChat: true);
     });
   }
 
-  retrieveTripRequestInfo(String tripID, BuildContext context) {
-    // Use the global navigatorKey or passed context
-    final currentContext = navigatorKey.currentContext ?? context;
+  void handleRemoteMessage(
+    RemoteMessage? message, {
+    bool openChat = false,
+  }) {
+    if (message == null) return;
+    final currentContext = navigatorKey.currentContext;
+    if (currentContext == null || !currentContext.mounted) return;
 
-    if (currentContext != null) {
-      // Reference to the trip request
-      DatabaseReference tripRequestsRef =
-          FirebaseDatabase.instance.ref().child("tripRequest").child(tripID);
+    if (message.data['type'] == 'scheduled_trip_notice') {
+      final messenger = ScaffoldMessenger.maybeOf(currentContext);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            message.notification?.body ??
+                'A scheduled trip nearby will be available 15 minutes before pickup.',
+          ),
+        ),
+      );
+      return;
+    }
 
-      tripRequestsRef.once().then((dataSnapshot) {
-        // Log the snapshot to see the structure and content
-        log("DataSnapshot: ${dataSnapshot.snapshot.value}");
-
-        if (dataSnapshot.snapshot.value == null) {
-          log("Error: No data found for tripID $tripID");
-          return;
-        }
-
-        try {
-          // Parse the data
-          final data = dataSnapshot.snapshot.value as Map<dynamic, dynamic>;
-
-          // Log the received data for debugging
-          log("Trip Data: $data");
-
-          audioPlayer.play(AssetSource("audio/alert-sound.mp3"));
-
-          TripDetails tripDetailsInfo = TripDetails();
-
-          // Extracting pickup location
-          final pickUpLatLng = data["pickUpLatLng"] as Map<dynamic, dynamic>;
-          double pickUpLat = double.parse(pickUpLatLng["latitude"].toString());
-          double pickUpLng = double.parse(pickUpLatLng["longitude"].toString());
-          tripDetailsInfo.pickUpLatLng = LatLng(pickUpLat, pickUpLng);
-
-          // Pickup address
-          tripDetailsInfo.pickupAddress = data["pickUpAddress"].toString();
-
-          // Extracting dropoff location
-          final dropOffLatLng = data["dropOffLatLng"] as Map<dynamic, dynamic>;
-          double dropOffLat =
-              double.parse(dropOffLatLng["latitude"].toString());
-          double dropOffLng =
-              double.parse(dropOffLatLng["longitude"].toString());
-          tripDetailsInfo.dropOffLatLng = LatLng(dropOffLat, dropOffLng);
-
-          // Dropoff address
-          tripDetailsInfo.dropOffAddress = data["dropOffAddress"].toString();
-
-          // User details
-          tripDetailsInfo.userName = data["userName"].toString();
-          tripDetailsInfo.userPhone = data["userPhone"].toString();
-          tripDetailsInfo.serviceType =
-              data["serviceType"]?.toString() ?? "ride";
-          tripDetailsInfo.recipientPhone = data["recipientPhone"]?.toString();
-          tripDetailsInfo.packageNote = data["packageNote"]?.toString();
-          tripDetailsInfo.deliveryOtp = data["deliveryOtp"]?.toString();
-          bidAmount = data["bidAmount"].toString();
-          fareAmount = data["fareAmount"].toString();
-
-          // Trip ID
-          tripDetailsInfo.tripID = tripID;
-
-          // Show the notification dialog with trip details
-          showDialog(
-            context: currentContext,
-            builder: (BuildContext context) => NotificationDialog(
-              tripDetailsInfo: tripDetailsInfo,
-              bidAmount: bidAmount,
-              fareAmount: fareAmount,
+    final tripId = message.data['trip_id'] ?? message.data['tripID'];
+    if (message.data['type'] == 'trip_chat_message') {
+      if (tripId == null) return;
+      if (openChat) {
+        final navigator = navigatorKey.currentState;
+        if (navigator == null || !navigator.mounted) return;
+        unawaited(
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => TripChatPage(tripId: tripId.toString()),
             ),
-          );
-        } catch (e, stackTrace) {
-          // Catch any errors during parsing or UI update
-          log("Error parsing trip request info: $e\n$stackTrace");
-        }
-      }).catchError((error) {
-        // Handle errors from the Firebase call itself
-        Navigator.pop(currentContext);
-        log("Firebase error: $error");
-      });
+          ),
+        );
+      } else {
+        ScaffoldMessenger.maybeOf(currentContext)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              message.notification?.body ?? 'New message in your trip chat.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (tripId != null) retrieveTripRequestInfo(tripId.toString());
+  }
+
+  Future<void> retrieveTripRequestInfo(String tripID) async {
+    final trip = await ApiService.getTripDetails(tripID);
+    if (trip == null) {
+      log('Trip $tripID could not be loaded from Django.');
+      return;
+    }
+    if (trip['status'] != 'requested') return;
+    if (!NotificationDialog.claimTripRequest(tripID)) return;
+
+    try {
+      final tripDetails = TripDetails.fromApi(trip);
+      await audioPlayer.play(AssetSource('audio/alert-sound.mp3'));
+      final currentContext = navigatorKey.currentContext;
+      if (currentContext == null || !currentContext.mounted) return;
+      final navigator = Navigator.of(currentContext);
+      final accepted = await showDialog<bool>(
+        context: currentContext,
+        barrierDismissible: false,
+        builder: (_) => NotificationDialog(
+          tripDetailsInfo: tripDetails,
+          fareAmount: (trip['fare_estimate_etb'] ?? 0).toString(),
+          bidAmount: trip['bid_amount_etb']?.toString(),
+        ),
+      );
+      if (accepted == true) {
+        positionStreamHomePage?.pause();
+        if (!navigator.mounted) return;
+        await navigator.push(
+          MaterialPageRoute(
+            builder: (_) => NewTripPage(newTripDetailsInfo: tripDetails),
+          ),
+        );
+        positionStreamHomePage?.resume();
+      }
+    } catch (error, stackTrace) {
+      log('Error opening Django trip request: $error\n$stackTrace');
+    } finally {
+      NotificationDialog.releaseTripRequest(tripID);
     }
   }
 }

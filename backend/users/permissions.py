@@ -1,4 +1,5 @@
 from rest_framework.permissions import BasePermission
+from django.utils import timezone
 
 class IsAdminRole(BasePermission):
     """
@@ -34,6 +35,23 @@ class IsPassengerRole(BasePermission):
             request.user.is_authenticated and
             getattr(request.user, 'role', None) == 'passenger'
         )
+
+
+class IsNotTemporarilyBlocked(BasePermission):
+    message = 'Account temporarily blocked due to excessive cancellations.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return True
+        if not user.is_temporarily_blocked:
+            return True
+        if user.block_until and user.block_until > timezone.now():
+            return False
+        user.is_temporarily_blocked = False
+        user.block_until = None
+        user.save(update_fields=['is_temporarily_blocked', 'block_until'])
+        return True
 
 
 class IsOwnerDriver(BasePermission):

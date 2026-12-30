@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' as osm;
+import 'package:url_launcher/url_launcher.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 enum MapLayerMode {
-  satellite, // Default: Photorealistic ESRI Satellite with hybrid road & place overlays
-  osm, // OpenStreetMap standard vector roads
+  osm, // OpenStreetMap standard raster roads
+  satellite, // Esri satellite imagery with road and place overlays
 }
 
-/// Standalone, high-performance OpenStreetMap & Satellite widget for Debre Markos Smart Taxi.
-/// Works 100% free with zero credit cards, zero Google Cloud billing, and zero API restrictions.
+/// OpenStreetMap and Esri tile layers for the Debre Markos Smart Taxi app.
 class DebreMarkosMapView extends StatefulWidget {
   final MapController mapController;
   final osm.LatLng initialCenter;
@@ -46,8 +47,7 @@ class DebreMarkosMapView extends StatefulWidget {
 }
 
 class _DebreMarkosMapViewState extends State<DebreMarkosMapView> {
-  // Default to photorealistic satellite view showing real houses, roofs, campus and streets
-  MapLayerMode _currentMode = MapLayerMode.satellite;
+  MapLayerMode _currentMode = MapLayerMode.osm;
 
   void _cycleLayer() {
     setState(() {
@@ -61,6 +61,7 @@ class _DebreMarkosMapViewState extends State<DebreMarkosMapView> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Stack(
       children: [
         FlutterMap(
@@ -85,6 +86,7 @@ class _DebreMarkosMapViewState extends State<DebreMarkosMapView> {
                     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
                 maxZoom: 19,
                 maxNativeZoom: 18,
+                userAgentPackageName: 'com.smartbajaj.passenger.passenger_app',
                 tileProvider: NetworkTileProvider(),
               ),
               // 2. High-Contrast Transparent Roads & Streets Overlay
@@ -94,6 +96,7 @@ class _DebreMarkosMapViewState extends State<DebreMarkosMapView> {
                     'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
                 maxZoom: 19,
                 maxNativeZoom: 18,
+                userAgentPackageName: 'com.smartbajaj.passenger.passenger_app',
                 tileProvider: NetworkTileProvider(),
               ),
               // 3. Local Boundaries & Place Names Overlay
@@ -111,19 +114,41 @@ class _DebreMarkosMapViewState extends State<DebreMarkosMapView> {
                 key: const ValueKey('osm_standard'),
                 urlTemplate:
                     'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-                fallbackUrl:
-                    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+                fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 subdomains: const ['a', 'b', 'c'],
                 maxZoom: 19,
+                userAgentPackageName: 'com.smartbajaj.passenger.passenger_app',
                 tileProvider: NetworkTileProvider(),
               ),
             ],
-            if (widget.circles.isNotEmpty)
-              CircleLayer(circles: widget.circles),
+            if (widget.circles.isNotEmpty) CircleLayer(circles: widget.circles),
             if (widget.polylines.isNotEmpty)
               PolylineLayer(polylines: widget.polylines),
-            if (widget.markers.isNotEmpty)
-              MarkerLayer(markers: widget.markers),
+            if (widget.markers.isNotEmpty) MarkerLayer(markers: widget.markers),
+            RichAttributionWidget(
+              attributions: _currentMode == MapLayerMode.satellite
+                  ? [
+                      TextSourceAttribution(
+                        'Esri',
+                        onTap: () =>
+                            launchUrl(Uri.parse('https://www.esri.com/')),
+                      ),
+                      TextSourceAttribution(
+                        'OpenStreetMap contributors',
+                        onTap: () => launchUrl(
+                          Uri.parse('https://www.openstreetmap.org/copyright'),
+                        ),
+                      ),
+                    ]
+                  : [
+                      TextSourceAttribution(
+                        'OpenStreetMap contributors',
+                        onTap: () => launchUrl(
+                          Uri.parse('https://www.openstreetmap.org/copyright'),
+                        ),
+                      ),
+                    ],
+            ),
           ],
         ),
 
@@ -185,7 +210,7 @@ class _DebreMarkosMapViewState extends State<DebreMarkosMapView> {
               heroTag: 'debreMarkosMapMyLocation',
               backgroundColor: Colors.white,
               elevation: 4,
-              tooltip: 'የአሁኑ መገኛ (My Location)',
+              tooltip: strings.myLocationTitle,
               onPressed: () {
                 if (widget.onMyLocationTap != null) {
                   widget.onMyLocationTap!();

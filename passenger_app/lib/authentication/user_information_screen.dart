@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:passenger_app/appInfo/auth_provider.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import 'package:passenger_app/pages/home_page.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 import '../models/user_model.dart';
 
@@ -45,14 +46,15 @@ class _UserInformationScreenState extends State<UserInformationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     final authProvider = Provider.of<AuthenticationProvider>(context);
 
     return Scaffold(
       appBar: AppBar(
         elevation: 0,
         centerTitle: true,
-        title: const Text(
-          'Profile Setup',
+        title: Text(
+          strings.profileSetup,
           style: TextStyle(),
         ),
       ),
@@ -68,7 +70,7 @@ class _UserInformationScreenState extends State<UserInformationScreen> {
                     children: [
                       // textFormFields
                       myTextFormField(
-                        hintText: 'Enter Your Full Name',
+                        hintText: strings.enterFullName,
                         icon: Icons.account_circle,
                         textInputType: TextInputType.name,
                         maxLines: 1,
@@ -81,7 +83,7 @@ class _UserInformationScreenState extends State<UserInformationScreen> {
                         height: 20,
                       ),
                       myTextFormField(
-                        hintText: 'Enter Your Email Address',
+                        hintText: strings.enterEmailAddress,
                         icon: Icons.account_circle,
                         textInputType: TextInputType.emailAddress,
                         maxLines: 1,
@@ -93,7 +95,7 @@ class _UserInformationScreenState extends State<UserInformationScreen> {
                         height: 20,
                       ),
                       myTextFormField(
-                        hintText: 'Enter your phone number',
+                        hintText: strings.enterPhoneNumber,
                         icon: Icons.phone,
                         textInputType: TextInputType.number,
                         maxLines: 1,
@@ -124,8 +126,8 @@ class _UserInformationScreenState extends State<UserInformationScreen> {
                               strokeWidth: 2,
                               color: Colors.white,
                             )
-                          : const Text(
-                              "Continue",
+                          : Text(
+                              strings.continueAction,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 14,

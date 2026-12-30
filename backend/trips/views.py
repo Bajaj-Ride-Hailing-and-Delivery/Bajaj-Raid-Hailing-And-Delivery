@@ -7,16 +7,32 @@ from django.db.models import Sum, Count, Q, Avg
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from datetime import timedelta
+from decimal import Decimal
 
-from .models import Tariff, Trip, TripStateLog, Rating, CancellationLog, EmergencyAlert, ChatMessage
+from .models import (
+    CancellationLog,
+    ChatMessage,
+    EmergencyAlert,
+    Rating,
+    Tariff,
+    Trip,
+    TripStateLog,
+)
 from .serializers import TariffSerializer, TripSerializer, TripCreateInputSerializer, RatingSerializer, CancellationLogSerializer
-from users.models import User, DriverProfile
-from users.permissions import IsAdminRole, IsDriverRole, IsPassengerRole
+from users.models import DriverProfile, User, WalletTransaction
+from users.permissions import (
+    IsAdminRole,
+    IsDriverRole,
+    IsNotTemporarilyBlocked,
+    IsPassengerRole,
+)
 from gis_routing.models import Landmark
 from gis_routing.routing_engine import DijkstraRouter
+from notifications.fcm_service import fcm_service
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsPassengerRole])
+@permission_classes([IsAuthenticated, IsPassengerRole, IsNotTemporarilyBlocked])
+@transaction.atomic
 def create_trip_request(request):
     """Creates a new Ride or Delivery request (Protected: Passenger Only)."""
     serializer = TripCreateInputSerializer(data=request.data)
@@ -24,7 +40,7 @@ def create_trip_request(request):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     data = serializer.validated_data
-    passenger = request.user
+    passenger = User.objects.select_for_update().get(pk=request.user.pk)
 
     # Calculate route distance and ETB fare using Dijkstra router
     router = DijkstraRouter()
@@ -33,6 +49,18 @@ def create_trip_request(request):
         data['dropoff_latitude'], data['dropoff_longitude'],
         is_delivery=(data['trip_type'] == 'delivery')
     )
+    bid_amount = data.get('bid_amount_etb')
+    if bid_amount is not None:
+        tariff = Tariff.objects.filter(is_active=True).first() or Tariff()
+        bid_validation = tariff.validate_bid(bid_amount, route_data['fare_etb'])
+        if not bid_validation['valid']:
+            return Response(
+                {
+                    'error': 'Bid amount is outside the allowed fare range.',
+                    'details': bid_validation['errors'],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     trip = Trip.objects.create(
         passenger=passenger,
@@ -46,19 +74,40 @@ def create_trip_request(request):
         distance_km=route_data['distance_km'],
         estimated_duration_minutes=route_data['duration_minutes'],
         fare_estimate_etb=route_data['fare_etb'],
-        fare_amount_etb=route_data['fare_etb'],
+        fare_amount_etb=bid_amount if bid_amount is not None else route_data['fare_etb'],
+        bid_amount_etb=bid_amount,
         surge_multiplier=route_data['surge_multiplier'],
         payment_method=data['payment_method'],
         scheduled_for=data.get('scheduled_for'),
         is_scheduled=data.get('scheduled_for') is not None,
         insurance_opted=data['insurance_opted'],
         recipient_name=data.get('recipient_name'),
-        recipient_phone=data.get('recipient_phone')
+        recipient_phone=data.get('recipient_phone'),
+        package_note=data.get('package_note', ''),
     )
     if trip.insurance_opted:
         trip.fare_estimate_etb += trip.insurance_fee_etb
         trip.fare_amount_etb += trip.insurance_fee_etb
         trip.save(update_fields=['fare_estimate_etb', 'fare_amount_etb'])
+
+    full_fare = Decimal(str(trip.fare_amount_etb)).quantize(Decimal('0.01'))
+    wallet_credit = min(passenger.wallet_balance_etb, full_fare)
+    if wallet_credit > 0:
+        passenger.wallet_balance_etb -= wallet_credit
+        passenger.save(update_fields=['wallet_balance_etb'])
+        WalletTransaction.objects.create(
+            user=passenger,
+            transaction_type='trip_discount',
+            amount_etb=-wallet_credit,
+            description=f'Wallet credit applied to trip {trip.id}',
+            idempotency_key=f'trip:{trip.id}:wallet-credit',
+        )
+    trip.wallet_credit_applied_etb = float(wallet_credit)
+    trip.passenger_payable_etb = float(full_fare - wallet_credit)
+    trip.save(update_fields=[
+        'wallet_credit_applied_etb',
+        'passenger_payable_etb',
+    ])
 
     if data['trip_type'] == 'delivery':
         trip.generate_delivery_code()
@@ -84,13 +133,87 @@ def available_trips_feed(request):
     if driver.status != 'approved':
         return Response({'error': 'Unapproved or rejected driver accounts cannot access available trip feed.'}, status=status.HTTP_403_FORBIDDEN)
 
-    requested_trips = Trip.objects.filter(status='requested').select_related('passenger', 'driver', 'driver__user').order_by('-created_at')
+    requested_trips = Trip.objects.filter(
+        status='requested',
+        is_scheduled=False,
+    ).select_related('passenger', 'driver', 'driver__user').order_by('-created_at')
     serializer = TripSerializer(requested_trips, many=True, context={'request': request})
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_trip_details(request, trip_id):
+    """Returns a trip only to its passenger, assigned driver, or an administrator."""
+    trip = get_object_or_404(
+        Trip.objects.select_related('passenger', 'driver', 'driver__user'),
+        id=trip_id,
+    )
+    user = request.user
+    is_passenger = trip.passenger_id == user.id
+    is_driver = trip.driver_id and trip.driver.user_id == user.id
+    is_admin = getattr(user, 'role', None) == 'admin' or user.is_staff
+    if not (is_passenger or is_driver or is_admin):
+        return Response(
+            {'error': 'Unauthorized. You cannot view this trip.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return Response(
+        TripSerializer(trip, context={'request': request}).data,
+        status=status.HTTP_200_OK,
+    )
+
+
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsDriverRole])
+@permission_classes([IsAuthenticated, IsPassengerRole])
+@transaction.atomic
+def confirm_trip_payment(request, trip_id):
+    """Records passenger confirmation for a completed trip using its selected payment method."""
+    try:
+        trip = Trip.objects.select_for_update().get(
+            id=trip_id,
+            passenger=request.user,
+        )
+    except Trip.DoesNotExist:
+        return Response({'error': 'Trip not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if trip.status != 'completed':
+        return Response(
+            {'error': 'Payment can only be confirmed after trip completion.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if trip.fare_adjustment_status == 'pending':
+        return Response(
+            {'error': 'Passenger must accept or reject the fare adjustment before confirming payment.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if trip.payment_status == 'paid':
+        return Response(
+            {'message': 'Payment was already confirmed.', 'payment_status': 'paid'},
+            status=status.HTTP_200_OK,
+        )
+    if request.data.get('payment_method', trip.payment_method) != trip.payment_method:
+        return Response(
+            {'error': 'Payment method does not match the method selected for this trip.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    trip.payment_status = 'paid'
+    trip.save(update_fields=['payment_status', 'updated_at'])
+    return Response(
+        {
+            'message': 'Passenger payment confirmation recorded.',
+            'payment_status': trip.payment_status,
+            'payment_method': trip.payment_method,
+            'wallet_credit_applied_etb': trip.wallet_credit_applied_etb,
+            'passenger_payable_etb': trip.passenger_payable_etb,
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsDriverRole, IsNotTemporarilyBlocked])
 @transaction.atomic
 def accept_trip(request, trip_id):
     """
@@ -168,6 +291,8 @@ def update_trip_status(request, trip_id):
 
     trip.save()
     TripStateLog.objects.create(trip=trip, status=new_status, note=f'Status updated to {new_status}')
+    if new_status == 'completed':
+        trip.chat_messages.all().delete()
 
     return Response({
         'message': f'Trip status updated to {new_status}.',
@@ -222,6 +347,7 @@ def verify_delivery_otp(request, trip_id):
         # Clear stored delivery PIN after successful completion for security
         trip.delivery_code = None
         trip.save()
+        trip.chat_messages.all().delete()
 
         if previous_status != 'completed':
             driver.process_trip_completion(trip.fare_amount_etb)
@@ -395,6 +521,8 @@ def generate_trip_receipt(request, trip_id):
                 'distance_cost_etb': dist_cost,
                 'road_condition_surcharge_etb': road_surcharge,
                 'total_calculated_fare_etb': trip.fare_amount_etb,
+                'wallet_credit_applied_etb': trip.wallet_credit_applied_etb,
+                'passenger_payable_etb': trip.passenger_payable_etb,
             },
                 'payment_method': trip.get_payment_method_display(),
             'status': trip.get_status_display()
@@ -404,7 +532,7 @@ def generate_trip_receipt(request, trip_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, IsNotTemporarilyBlocked])
 @transaction.atomic
 def cancel_trip(request, trip_id):
     """Cancels a trip and logs cancellation reason (Protected: Authenticated Users)."""
@@ -418,37 +546,52 @@ def cancel_trip(request, trip_id):
     except Trip.DoesNotExist:
         return Response({'error': 'Trip not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-    user = request.user
+    user = User.objects.select_for_update().get(pk=request.user.pk)
 
-    if user.is_temporarily_blocked:
-        if user.block_until and user.block_until > timezone.now():
-            return Response({
-                'error': 'Account temporarily blocked due to excessive cancellations.',
-                'blocked_until': user.block_until,
-            }, status=status.HTTP_403_FORBIDDEN)
-        user.is_temporarily_blocked = False
-        user.block_until = None
-        user.save(update_fields=['is_temporarily_blocked', 'block_until'])
+    # Check authorization before reading or changing the caller's counters.
+    is_passenger = trip.passenger_id == user.id
+    is_assigned_driver = bool(trip.driver_id and trip.driver.user_id == user.id)
+    if not (is_passenger or is_assigned_driver):
+        return Response(
+            {'error': 'Unauthorized. You cannot cancel this trip.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     now = timezone.now()
     if user.last_cancellation_reset and now - user.last_cancellation_reset >= timedelta(hours=24):
         user.cancellation_count_24h = 0
         user.last_cancellation_reset = None
 
-    # Check authorization (must be trip's passenger or assigned driver)
-    is_passenger = (trip.passenger == user)
-    is_assigned_driver = (trip.driver and trip.driver.user == user)
-
-    if not (is_passenger or is_assigned_driver):
-        return Response({'error': 'Unauthorized. You cannot cancel this trip.'}, status=status.HTTP_403_FORBIDDEN)
-
     if not trip.can_transition_to('cancelled'):
         return Response({'error': f'Cannot cancel trip in status {trip.status}.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if trip.wallet_credit_applied_etb > 0:
+        passenger = User.objects.select_for_update().get(pk=trip.passenger_id)
+        wallet_credit = Decimal(str(trip.wallet_credit_applied_etb)).quantize(
+            Decimal('0.01'),
+        )
+        passenger.wallet_balance_etb += wallet_credit
+        passenger.save(update_fields=['wallet_balance_etb'])
+        WalletTransaction.objects.create(
+            user=passenger,
+            transaction_type='trip_discount_refund',
+            amount_etb=wallet_credit,
+            description=f'Wallet credit refunded for cancelled trip {trip.id}',
+            idempotency_key=f'trip:{trip.id}:wallet-credit-refund',
+        )
+        trip.wallet_credit_applied_etb = 0.0
+        trip.passenger_payable_etb = 0.0
 
     role_str = 'passenger' if is_passenger else 'driver'
     trip.status = 'cancelled'
     trip.cancelled_by = role_str
-    trip.save()
+    trip.save(update_fields=[
+        'status',
+        'cancelled_by',
+        'wallet_credit_applied_etb',
+        'passenger_payable_etb',
+        'updated_at',
+    ])
 
     # If cancelled by driver, increment cancellation count and check quality flag
     if is_assigned_driver and trip.driver:
@@ -458,18 +601,33 @@ def cancel_trip(request, trip_id):
     if user.cancellation_count_24h == 0:
         user.last_cancellation_reset = now
     user.cancellation_count_24h += 1
+    recent_cancellations = CancellationLog.objects.filter(
+        timestamp__gte=now - timedelta(days=7),
+    ).filter(
+        Q(trip__passenger=user, cancelled_by_role='passenger')
+        | Q(trip__driver__user=user, cancelled_by_role='driver')
+    ).count() + 1
     warning = None
-    if user.cancellation_count_24h >= 5:
+    if user.cancellation_count_24h >= 3:
         user.is_temporarily_blocked = True
-        user.block_until = now + timedelta(hours=24)
-        warning = 'Account temporarily blocked for 24 hours after 5 cancellations.'
-    elif user.cancellation_count_24h >= 3:
-        warning = f"You have cancelled {user.cancellation_count_24h} trips in 24 hours."
+        user.block_until = now + timedelta(hours=1)
+        warning = 'Account temporarily blocked for 1 hour after 3 or more cancellations in 24 hours.'
+    if recent_cancellations >= 5:
+        if not user.cancellation_review_required:
+            user.cancellation_review_triggered_at = now
+            user.cancellation_review_trigger_count = recent_cancellations
+        user.cancellation_review_required = True
+        warning = (
+            f'{warning} ' if warning else ''
+        ) + 'Admin review is required after 5 cancellations in 7 days.'
     user.save(update_fields=[
         'cancellation_count_24h',
         'last_cancellation_reset',
         'is_temporarily_blocked',
         'block_until',
+        'cancellation_review_required',
+        'cancellation_review_triggered_at',
+        'cancellation_review_trigger_count',
     ])
 
     cancellation = CancellationLog.objects.create(
@@ -485,7 +643,87 @@ def cancel_trip(request, trip_id):
         'trip': TripSerializer(trip, context={'request': request}).data,
         'warning': warning,
         'cancellations_today': user.cancellation_count_24h,
+        'cancellations_last_7_days': recent_cancellations,
+        'admin_review_required': user.cancellation_review_required,
     }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def admin_cancellation_reviews(request):
+    now = timezone.now()
+    review_users = User.objects.filter(
+        cancellation_review_required=True,
+    ).order_by('created_at')
+    results = []
+    for user in review_users:
+        records = CancellationLog.objects.filter(
+            timestamp__gte=(
+                user.cancellation_review_triggered_at
+                or now - timedelta(days=7)
+            ),
+        ).filter(
+            Q(trip__passenger=user, cancelled_by_role='passenger')
+            | Q(trip__driver__user=user, cancelled_by_role='driver')
+        ).select_related('trip').order_by('-timestamp')
+        results.append({
+            'user_id': str(user.id),
+            'full_name': user.full_name or user.username,
+            'phone_number': user.phone_number or '',
+            'role': user.role,
+            'cancellations_at_review_trigger': user.cancellation_review_trigger_count,
+            'cancellations': [{
+                'trip_id': str(record.trip_id),
+                'role': record.cancelled_by_role,
+                'reason': record.reason,
+                'timestamp': record.timestamp,
+            } for record in records],
+        })
+    return Response({'reviews': results, 'count': len(results)})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def resolve_cancellation_review(request, user_id):
+    user = get_object_or_404(User, id=user_id, cancellation_review_required=True)
+    action = request.data.get('action')
+    note = str(request.data.get('note', '')).strip()
+    if action not in ('clear', 'suspend'):
+        return Response(
+            {'error': "action must be 'clear' or 'suspend'."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if len(note) < 3:
+        return Response(
+            {'error': 'A review note of at least 3 characters is required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user.cancellation_review_required = False
+    user.cancellation_reviewed_at = timezone.now()
+    user.cancellation_reviewed_by = request.user
+    user.cancellation_review_note = note
+    update_fields = [
+        'cancellation_review_required',
+        'cancellation_review_triggered_at',
+        'cancellation_review_trigger_count',
+        'cancellation_reviewed_at',
+        'cancellation_reviewed_by',
+        'cancellation_review_note',
+    ]
+    if action == 'suspend':
+        user.is_active = False
+        update_fields.append('is_active')
+    user.save(update_fields=update_fields)
+    return Response({
+        'message': (
+            'Cancellation review cleared.'
+            if action == 'clear'
+            else 'Account suspended after cancellation review.'
+        ),
+        'user_id': str(user.id),
+        'is_active': user.is_active,
+    })
 
 
 @api_view(['GET'])
@@ -869,16 +1107,65 @@ def get_bid_range(request):
 @permission_classes([IsAuthenticated, IsDriverRole])
 @transaction.atomic
 def recalculate_fare(request, trip_id):
-    trip = Trip.objects.select_for_update().select_related('driver').get(id=trip_id)
+    trip = get_object_or_404(
+        Trip.objects.select_for_update().select_related('driver'),
+        id=trip_id,
+    )
     if trip.driver != request.user.driver_profile:
         return Response({'error': 'Unauthorized.'}, status=403)
+    if trip.status not in ('started', 'completed'):
+        return Response(
+            {'error': 'Fare can only be recalculated during or immediately after a trip.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if trip.payment_status == 'paid':
+        return Response(
+            {'error': 'A paid trip fare cannot be recalculated.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if trip.fare_adjustment_status != 'none':
+        if trip.fare_adjustment_status == 'pending':
+            return Response({
+                'fare_adjusted': True,
+                'adjustment_pending_confirmation': True,
+                'original_fare': trip.fare_amount_etb,
+                'new_fare': trip.proposed_fare_amount_etb,
+                'adjustment': round(
+                    (trip.proposed_fare_amount_etb or trip.fare_amount_etb)
+                    - trip.fare_amount_etb,
+                    2,
+                ),
+                'reason': 'Passenger confirmation is pending.',
+            })
+        return Response(
+            {'error': 'A fare adjustment has already been resolved for this trip.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    if trip.actual_distance_km is not None:
+        return Response({
+            'fare_adjusted': False,
+            'adjustment_pending_confirmation': False,
+            'original_fare': trip.fare_amount_etb,
+            'new_fare': trip.fare_amount_etb,
+            'adjustment': 0.0,
+            'reason': 'Actual fare was already calculated and did not require adjustment.',
+        })
     try:
         actual_distance = float(request.data['actual_distance_km'])
         actual_duration = float(request.data['actual_duration_minutes'])
     except (KeyError, TypeError, ValueError):
         return Response({'error': 'Valid actual_distance_km and actual_duration_minutes are required.'}, status=400)
-    if actual_distance < 0 or actual_duration < 0:
-        return Response({'error': 'Distance and duration cannot be negative.'}, status=400)
+    import math
+    if (
+        not math.isfinite(actual_distance)
+        or not math.isfinite(actual_duration)
+        or not 0 < actual_distance <= 100
+        or not 0 < actual_duration <= 1440
+    ):
+        return Response(
+            {'error': 'Actual distance must be over 0 and at most 100 km; duration must be over 0 and at most 1440 minutes.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     tariff = Tariff.objects.filter(is_active=True).first() or Tariff()
     new_fare, surge = tariff.calculate_fare(
@@ -890,26 +1177,133 @@ def recalculate_fare(request, trip_id):
     if trip.insurance_opted:
         new_fare += trip.insurance_fee_etb
 
-    original = trip.fare_estimate_etb or trip.fare_amount_etb
-    difference_pct = abs(new_fare - original) / original if original else 0
+    original = trip.fare_amount_etb
+    difference_pct = abs(new_fare - original) / original if original else (
+        1.0 if new_fare else 0.0
+    )
     trip.actual_distance_km = actual_distance
     trip.actual_duration_minutes = actual_duration
     trip.surge_multiplier = surge
     if difference_pct > 0.15:
-        trip.fare_adjustment_etb = round(new_fare - original, 2)
-        trip.fare_amount_etb = new_fare
-        trip.save()
+        trip.proposed_fare_amount_etb = new_fare
+        trip.fare_adjustment_status = 'pending'
+        trip.save(update_fields=[
+            'actual_distance_km',
+            'actual_duration_minutes',
+            'surge_multiplier',
+            'proposed_fare_amount_etb',
+            'fare_adjustment_status',
+            'updated_at',
+        ])
         adjusted = True
     else:
-        trip.save(update_fields=['actual_distance_km', 'actual_duration_minutes', 'surge_multiplier'])
+        trip.save(update_fields=[
+            'actual_distance_km',
+            'actual_duration_minutes',
+            'surge_multiplier',
+            'updated_at',
+        ])
         adjusted = False
 
     return Response({
         'fare_adjusted': adjusted,
+        'adjustment_pending_confirmation': adjusted,
         'original_fare': original,
         'new_fare': new_fare,
-        'adjustment': trip.fare_adjustment_etb,
+        'adjustment': round(new_fare - original, 2) if adjusted else 0.0,
         'reason': 'Actual route differed significantly from estimate' if adjusted else 'Actual fare within acceptable range',
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsPassengerRole])
+@transaction.atomic
+def confirm_fare_adjustment(request, trip_id):
+    trip = get_object_or_404(
+        Trip.objects.select_for_update(),
+        id=trip_id,
+        passenger=request.user,
+    )
+    if trip.status != 'completed':
+        return Response(
+            {'error': 'Fare adjustments can only be resolved after trip completion.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if trip.fare_adjustment_status != 'pending' or trip.proposed_fare_amount_etb is None:
+        return Response(
+            {'error': 'There is no pending fare adjustment for this trip.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    action = request.data.get('action')
+    if action not in ('accept', 'reject'):
+        return Response(
+            {'error': "action must be 'accept' or 'reject'."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if action == 'accept':
+        original_fare = trip.fare_amount_etb
+        trip.fare_amount_etb = trip.proposed_fare_amount_etb
+        trip.fare_adjustment_etb = round(
+            trip.proposed_fare_amount_etb - original_fare,
+            2,
+        )
+        trip.fare_adjustment_status = 'accepted'
+        if trip.wallet_credit_applied_etb > trip.fare_amount_etb:
+            passenger = User.objects.select_for_update().get(
+                pk=trip.passenger_id,
+            )
+            refund = Decimal(str(
+                trip.wallet_credit_applied_etb - trip.fare_amount_etb,
+            )).quantize(Decimal('0.01'))
+            passenger.wallet_balance_etb += refund
+            passenger.save(update_fields=['wallet_balance_etb'])
+            WalletTransaction.objects.create(
+                user=passenger,
+                transaction_type='trip_discount_refund',
+                amount_etb=refund,
+                description=f'Unused wallet credit refunded for trip {trip.id}',
+                idempotency_key=f'trip:{trip.id}:wallet-credit-adjustment-refund',
+            )
+            trip.wallet_credit_applied_etb = trip.fare_amount_etb
+        if trip.driver_id and trip.fare_adjustment_etb:
+            driver = DriverProfile.objects.select_for_update().get(
+                pk=trip.driver_id,
+            )
+            commission_delta = round(trip.fare_adjustment_etb * 0.10, 2)
+            driver.wallet_balance_etb = round(
+                driver.wallet_balance_etb
+                + trip.fare_adjustment_etb
+                - commission_delta,
+                2,
+            )
+            driver.total_commission_paid_etb = round(
+                driver.total_commission_paid_etb + commission_delta,
+                2,
+            )
+            driver.save(update_fields=[
+                'wallet_balance_etb',
+                'total_commission_paid_etb',
+            ])
+    else:
+        trip.fare_adjustment_etb = 0.0
+        trip.fare_adjustment_status = 'rejected'
+    trip.passenger_payable_etb = round(
+        max(trip.fare_amount_etb - trip.wallet_credit_applied_etb, 0.0),
+        2,
+    )
+    trip.save(update_fields=[
+        'fare_amount_etb',
+        'wallet_credit_applied_etb',
+        'passenger_payable_etb',
+        'fare_adjustment_etb',
+        'fare_adjustment_status',
+        'updated_at',
+    ])
+    return Response({
+        'message': f'Fare adjustment {action}ed.',
+        'fare_adjustment_status': trip.fare_adjustment_status,
+        'fare_amount_etb': trip.fare_amount_etb,
     })
 
 
@@ -967,6 +1361,7 @@ def filtered_trip_history(request):
     trip_type = request.query_params.get('trip_type')
     payment_method = request.query_params.get('payment_method')
     trip_status = request.query_params.get('status')
+    min_driver_rating = request.query_params.get('min_driver_rating')
     min_fare = request.query_params.get('min_fare')
     max_fare = request.query_params.get('max_fare')
     if start_date:
@@ -979,6 +1374,20 @@ def filtered_trip_history(request):
         trips = trips.filter(payment_method=payment_method)
     if trip_status:
         trips = trips.filter(status=trip_status)
+    if min_driver_rating:
+        try:
+            rating_threshold = float(min_driver_rating)
+        except ValueError:
+            return Response(
+                {'error': 'min_driver_rating must be a number between 0 and 5.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not 0 <= rating_threshold <= 5:
+            return Response(
+                {'error': 'min_driver_rating must be a number between 0 and 5.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        trips = trips.filter(driver__average_rating__gte=rating_threshold)
     if min_fare:
         trips = trips.filter(fare_amount_etb__gte=float(min_fare))
     if max_fare:
@@ -991,6 +1400,7 @@ def filtered_trip_history(request):
         'trip_type': trip_type,
         'payment_method': payment_method,
         'status': trip_status,
+        'min_driver_rating': min_driver_rating,
         'min_fare': min_fare,
         'max_fare': max_fare,
     }
@@ -1019,11 +1429,18 @@ def trip_chat(request, trip_id):
             'id': str(message.id),
             'sender_id': str(message.sender.id),
             'sender_name': message.sender.full_name or message.sender.username,
+            'is_mine': message.sender_id == request.user.id,
             'message': message.message,
             'is_quick_reply': message.is_quick_reply,
             'created_at': message.created_at,
             'read_at': message.read_at,
         } for message in messages])
+
+    if trip.status not in ('accepted', 'arrived', 'started'):
+        return Response(
+            {'error': 'Messages can only be sent while a trip is active.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     message = str(request.data.get('message', '')).strip()
     if not message:
@@ -1034,6 +1451,23 @@ def trip_chat(request, trip_id):
         message=message,
         is_quick_reply=bool(request.data.get('is_quick_reply', False)),
     )
+    recipient = None
+    if is_passenger and trip.driver_id:
+        recipient = trip.driver.user
+    elif is_driver:
+        recipient = trip.passenger
+    if recipient is not None:
+        sender_name = request.user.full_name or request.user.username
+        fcm_service.send_to_user(
+            user=recipient,
+            title='New trip message',
+            body=f'{sender_name} sent you a message.',
+            data={
+                'type': 'trip_chat_message',
+                'trip_id': str(trip.id),
+            },
+            priority='normal',
+        )
     return Response({
         'id': str(chat.id),
         'sender_id': str(chat.sender.id),

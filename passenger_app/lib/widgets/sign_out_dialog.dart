@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 class SignOutDialog extends StatelessWidget {
   final String? title;
@@ -10,6 +11,7 @@ class SignOutDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Dialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
@@ -30,7 +32,7 @@ class SignOutDialog extends StatelessWidget {
                   height: 12,
                 ),
                 Text(
-                  title ?? 'Sign Out',
+                  title ?? strings.logout,
                   style: const TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -41,7 +43,7 @@ class SignOutDialog extends StatelessWidget {
                   height: 27,
                 ),
                 Text(
-                  description ?? 'Are you sure you want to sign out?',
+                  description ?? strings.logoutConfirm,
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.black),
                 ),
@@ -61,8 +63,8 @@ class SignOutDialog extends StatelessWidget {
                         borderRadius: BorderRadius.circular(6),
                       ),
                     ),
-                    child: const Text(
-                      "Sign Out",
+                    child: Text(
+                      strings.logout,
                       style: TextStyle(color: Colors.white),
                     ),
                   ),
@@ -76,8 +78,8 @@ class SignOutDialog extends StatelessWidget {
                     onPressed: () {
                       Navigator.pop(context); // Close the dialog
                     },
-                    child: const Text(
-                      "Cancel",
+                    child: Text(
+                      strings.cancel,
                       style: TextStyle(color: Colors.black),
                     ),
                   ),

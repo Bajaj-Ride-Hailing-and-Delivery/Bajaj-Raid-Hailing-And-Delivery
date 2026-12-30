@@ -1,10 +1,14 @@
-# Complete Implementation Plan: 20 Missing Features
-## BajajRideHalingAndDelivery - From 96.5% to 100% SRS Compliance
+# Implementation Plan: 20 Planned Features
+## BajajRideHalingAndDelivery
 
 **Created:** December 26, 2024  
-**Current Status:** 96.5% SRS Compliance (Grade A)  
-**Target:** 100% Full Compliance (Grade A+)  
+**Current implementation status:** See [IMPLEMENTATION_PROGRESS.md](./IMPLEMENTATION_PROGRESS.md); the original percentage is not verified.
+**Target:** Complete and verify the agreed feature set
 **Estimated Total Time:** 15-18 working days  
+
+This file preserves the original implementation requirements. Its per-feature
+implementation notes are not a current completion report; use the progress
+document as the source of truth.
 
 ---
 
@@ -13,8 +17,8 @@
 ### 🔴 **P0: CRITICAL (Must Do Immediately)** - 7 days
 
 #### **STEP 1: Firebase Security Rules** ⏱️ 1 day
-**Status:** ❌ NOT IMPLEMENTED  
-**Risk:** 🔴 CRITICAL - Database currently open to anyone  
+**Status:** ⚠️ Rules and emulator tests are authored; CI dependencies are locked and the workflow provisions Node 24/JDK 25. GitHub CI and production deployment remain unverified.
+**Risk:** 🔴 CRITICAL - Production Firebase rules have not been verified/deployed.
 **Files to Create/Edit:**
 - `firebase/database.rules.json` (NEW)
 - Deploy rules via Firebase Console
@@ -34,7 +38,7 @@
 ---
 
 #### **STEP 2: Time-Based Fare Component** ⏱️ 1 day
-**Status:** ❌ NOT IMPLEMENTED  
+**Status:** ✅ Implemented in Django fare calculation and routing.
 **Risk:** 🟡 HIGH - Drivers lose money on slow trips  
 **Files to Edit:**
 - `backend/trips/models.py` - Add `per_minute_rate_etb` to Tariff model
@@ -61,7 +65,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 3: FCM Server-Side Integration** ⏱️ 3 days
-**Status:** ⚠️ PARTIAL - Tokens stored, no sender  
+**Status:** ⚠️ Django sender and trip notifications exist; live FCM delivery is unverified without deployment credentials.
 **Risk:** 🟡 HIGH - Drivers miss trip notifications  
 **Files to Edit:**
 - `backend/requirements.txt` - Add `firebase-admin`
@@ -86,7 +90,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 4: Payment Method Selection (Cash/Telebirr/CBE Birr)** ⏱️ 1 day
-**Status:** ❌ HARDCODED as 'cash'  
+**Status:** ⚠️ Cash, Telebirr, and CBE Birr selection/confirmation are implemented; provider settlement needs official merchant API docs/access, which are not yet available.
 **Risk:** 🟡 MEDIUM - Cannot track digital payments  
 **Files to Edit:**
 - `backend/trips/models.py` - Add PAYMENT_METHODS choices
@@ -113,7 +117,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ### 🟡 **P1: HIGH PRIORITY** - 3 days
 
 #### **STEP 5: Bid Validation in Django Backend** ⏱️ 2 days
-**Status:** ⚠️ PARTIAL - Only Firebase validation  
+**Status:** ✅ Django bid validation is implemented and tested.
 **Risk:** 🟡 MEDIUM - Passengers can manipulate prices  
 **Files to Edit:**
 - `backend/trips/models.py` - Add `validate_bid()` method to Tariff
@@ -133,7 +137,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 6: Driver Offline Detection & Auto-Availability Toggle** ⏱️ 1 day
-**Status:** ⚠️ PARTIAL - Manual toggle only  
+**Status:** ✅ Heartbeat/offline detection is implemented; production cron behavior still needs verification.
 **Risk:** 🟢 LOW - Passengers see offline drivers  
 **Files to Edit:**
 - `driver_app/lib/services/location_service.dart` - Add heartbeat
@@ -157,6 +161,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ### 🟢 **P2: MEDIUM PRIORITY** - 5 days
 
 #### **STEP 7: Trip Cancellation Penalties & Warnings** ⏱️ 1 day
+**Status:** ✅ One-hour block at 3 cancellations in 24 hours; admin review at 5 in 7 days.
 **Files to Edit:**
 - `backend/trips/models.py` - Add cancellation counter to Trip
 - `backend/users/models.py` - Add `cancellation_count` to User & DriverProfile
@@ -171,7 +176,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 8: Real-Time Trip Fare Update Based on Actual Route** ⏱️ 1 day
-**Status:** ⚠️ PARTIAL - Fare locked at booking  
+**Status:** ✅ Driver GPS measurement, backend recalculation, and passenger accept/reject flow are connected.
 **Files to Edit:**
 - `backend/trips/views.py` - Add recalculate_fare endpoint
 - `driver_app/lib/services/navigation_service.dart` - Track actual distance/time
@@ -186,6 +191,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 9: Driver Earnings Dashboard Enhancement** ⏱️ 1 day
+**Status:** ✅ Django enhanced-earnings endpoint is connected to the driver screen.
 **Files to Edit:**
 - `backend/users/views.py` - Create earnings statistics endpoint
 - `driver_app/lib/screens/earnings_screen.dart` - Enhanced UI
@@ -200,6 +206,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 10: Admin Dashboard - Driver Approval Workflow** ⏱️ 1 day
+**Status:** ✅ Django approval API and admin review UI exist.
 **Files to Edit:**
 - `backend/users/models.py` - Add `approval_status` field (pending/approved/rejected)
 - `backend/users/views.py` - Create approval endpoints
@@ -214,6 +221,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 11: Passenger Trip History with Filters** ⏱️ 1 day
+**Status:** ✅ Django filters and passenger filter UI are connected.
 **Files to Edit:**
 - `backend/trips/views.py` - Add filter parameters to trip list endpoint
 - `passenger_app/lib/screens/trip_history_screen.dart` - Add filter UI
@@ -230,6 +238,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ### 🟢 **P3: LOW PRIORITY (Nice to Have)** - 3-5 days
 
 #### **STEP 12: Scheduled Rides (Book for Later)** ⏱️ 2 days
+**Status:** ✅ Booking and 15-minute dispatch window work; approved online drivers within 10 km receive a non-actionable heads-up 15–30 minutes before pickup. Live FCM delivery remains unverified.
 **Files to Create:**
 - `backend/trips/models.py` - Add `scheduled_for` datetime field
 - `backend/trips/tasks.py` - Celery task to dispatch scheduled rides
@@ -243,6 +252,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 13: Favorite Locations/Routes** ⏱️ 1 day
+**Status:** ✅ Passenger save/select/delete UI uses Django APIs.
 **Files to Create:**
 - `backend/users/models.py` - Create FavoriteLocation model
 - `passenger_app/lib/screens/favorite_locations_screen.dart` (NEW)
@@ -255,6 +265,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 14: Driver Heat Map (Demand Visualization)** ⏱️ 1 day
+**Status:** ✅ Admin heat-map UI and Django demand endpoint exist.
 **Files to Edit:**
 - `admin_dashboard/lib/screens/analytics_screen.dart` - Add heat map
 - Use existing trip pickup/dropoff coordinates
@@ -263,6 +274,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 15: Multi-Language Support (Amharic UI)** ⏱️ 2 days
+**Status:** ⚠️ Passenger and driver apps have a persistent English/Amharic language selector and translated core strings, but most screens remain hard-coded and admin localization is incomplete.
 **Files to Edit:**
 - `passenger_app/lib/l10n/` - Add Amharic translations
 - `driver_app/lib/l10n/` - Add Amharic translations
@@ -276,7 +288,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 16: In-App Chat Between Driver & Passenger** ⏱️ 3 days
-**Status:** Currently phone calls only  
+**Status:** ⚠️ Django-backed passenger/driver chat and quick replies exist; history is deleted on completion. Server push alerts the other participant and opens chat when tapped; live FCM delivery remains unverified.
 **Files to Create:**
 - `backend/chat/models.py` (NEW) - ChatMessage model
 - `backend/chat/views.py` (NEW) - Chat API
@@ -293,6 +305,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 17: Referral System** ⏱️ 2 days
+**Status:** ✅ Both users receive a 10 ETB ledger-backed wallet credit; credits automatically reduce future trip fares and are reconciled on cancellation or fare adjustment.
 **Files to Create:**
 - `backend/users/models.py` - Add `referral_code` field
 - `backend/referrals/models.py` (NEW) - Referral model
@@ -306,6 +319,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 18: Trip Insurance/Protection Fee (Optional)** ⏱️ 1 day
+**Status:** ⏸️ Deferred until the user approves an insurer and coverage terms. Booking API rejects opt-in so the existing model fee cannot be charged as insurance.
 **Files to Edit:**
 - `backend/trips/models.py` - Add `insurance_opted` boolean
 - `backend/trips/models.py` - Add +5 ETB to fare if opted in
@@ -317,6 +331,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 19: Driver Vehicle Maintenance Reminders** ⏱️ 1 day
+**Status:** ✅ Driver date tracker and scheduled reminders exist, including a one-time 90-day oil-change reminder. Live FCM delivery is unverified.
 **Files to Create:**
 - `backend/users/models.py` - Add maintenance fields to DriverProfile
 - `driver_app/lib/screens/maintenance_tracker_screen.dart` (NEW)
@@ -330,7 +345,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 ---
 
 #### **STEP 20: A* Algorithm Comparison (Research Feature)** ⏱️ 2 days
-**Status:** Dijkstra only (sufficient)  
+**Status:** ✅ A* router and comparison endpoint/tests exist.
 **Files to Create:**
 - `backend/gis_routing/a_star_router.py` (NEW)
 - Add performance comparison tests
@@ -346,26 +361,26 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 
 | Step | Feature | Priority | Effort | Files | Status |
 |------|---------|----------|--------|-------|--------|
-| 1 | Firebase Security Rules | 🔴 P0 | 1 day | 1 | ❌ |
-| 2 | Time-Based Fare | 🔴 P0 | 1 day | 3 | ❌ |
-| 3 | FCM Server-Side | 🔴 P0 | 3 days | 4 | ⚠️ |
-| 4 | Payment Method Selection | 🔴 P0 | 1 day | 6 | ❌ |
-| 5 | Bid Validation | 🟡 P1 | 2 days | 3 | ⚠️ |
-| 6 | Offline Detection | 🟡 P1 | 1 day | 4 | ⚠️ |
-| 7 | Cancellation Penalties | 🟢 P2 | 1 day | 3 | ❌ |
-| 8 | Real-Time Fare Update | 🟢 P2 | 1 day | 3 | ⚠️ |
-| 9 | Earnings Dashboard | 🟢 P2 | 1 day | 2 | ⚠️ |
-| 10 | Driver Approval | 🟢 P2 | 1 day | 3 | ❌ |
-| 11 | Trip History Filters | 🟢 P2 | 1 day | 2 | ⚠️ |
-| 12 | Scheduled Rides | 🟢 P3 | 2 days | 3 | ❌ |
-| 13 | Favorite Locations | 🟢 P3 | 1 day | 2 | ❌ |
-| 14 | Driver Heat Map | 🟢 P3 | 1 day | 1 | ❌ |
-| 15 | Amharic UI | 🟢 P3 | 2 days | 3 | ⚠️ |
-| 16 | In-App Chat | 🟢 P3 | 3 days | 4 | ❌ |
-| 17 | Referral System | 🟢 P3 | 2 days | 3 | ❌ |
-| 18 | Trip Insurance | 🟢 P3 | 1 day | 2 | ❌ |
-| 19 | Maintenance Reminders | 🟢 P3 | 1 day | 2 | ❌ |
-| 20 | A* Algorithm | 🟢 P3 | 2 days | 2 | ❌ |
+| 1 | Firebase Security Rules | 🔴 P0 | 1 day | 1 | ⚠️ CI/deployment unverified |
+| 2 | Time-Based Fare | 🔴 P0 | 1 day | 3 | ✅ |
+| 3 | FCM Server-Side | 🔴 P0 | 3 days | 4 | ⚠️ Live delivery unverified |
+| 4 | Payment Method Selection | 🔴 P0 | 1 day | 6 | ⚠️ UI/recording; provider docs/access needed for settlement |
+| 5 | Bid Validation | 🟡 P1 | 2 days | 3 | ✅ |
+| 6 | Offline Detection | 🟡 P1 | 1 day | 4 | ✅ Production cron unverified |
+| 7 | Cancellation Penalties | 🟢 P2 | 1 day | 3 | ✅ |
+| 8 | Real-Time Fare Update | 🟢 P2 | 1 day | 3 | ✅ |
+| 9 | Earnings Dashboard | 🟢 P2 | 1 day | 2 | ✅ |
+| 10 | Driver Approval | 🟢 P2 | 1 day | 3 | ✅ |
+| 11 | Trip History Filters | 🟢 P2 | 1 day | 2 | ✅ |
+| 12 | Scheduled Rides | 🟢 P3 | 2 days | 3 | ✅ 10 km heads-up; live FCM unverified |
+| 13 | Favorite Locations | 🟢 P3 | 1 day | 2 | ✅ |
+| 14 | Driver Heat Map | 🟢 P3 | 1 day | 1 | ✅ |
+| 15 | Amharic UI | 🟢 P3 | 2 days | 3 | ⚠️ Partial translations |
+| 16 | In-App Chat | 🟢 P3 | 3 days | 4 | ✅ Server push path; live FCM unverified |
+| 17 | Referral System | 🟢 P3 | 2 days | 3 | ✅ Spendable wallet credits |
+| 18 | Trip Insurance | 🟢 P3 | 1 day | 2 | ⏸️ User deferred pending approved terms |
+| 19 | Maintenance Reminders | 🟢 P3 | 1 day | 2 | ✅ Live FCM unverified |
+| 20 | A* Algorithm | 🟢 P3 | 2 days | 2 | ✅ |
 
 **Total Estimated Time:** 15-18 working days (3-4 weeks)
 
@@ -407,7 +422,7 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 
 ## Success Metrics
 
-**After completing all 20 steps:**
+**When all remaining decisions, external checks, and feature gaps are resolved:**
 - ✅ **100% SRS Compliance**
 - ✅ **Grade A+ System**
 - ✅ **Zero critical security vulnerabilities**
@@ -417,6 +432,6 @@ fare = base_fare + (distance_km × per_km_rate) + (duration_minutes × per_minut
 
 ---
 
-**Ready to begin implementation!**
-
-Next Step: **STEP 1 - Firebase Security Rules**
+Do not treat this plan as proof of production readiness. CI, Firebase emulator
+tests, deployment credentials, provider settlement, and real-phone workflows
+remain separate verification steps; no release push has been made.

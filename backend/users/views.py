@@ -3,6 +3,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from decimal import Decimal
 from firebase_admin import auth as firebase_auth
 from firebase_admin.exceptions import FirebaseError
 from rest_framework.decorators import api_view, permission_classes, parser_classes
@@ -11,8 +12,14 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import DriverProfile, DriverDocument, FavoriteLocation
-from .permissions import IsAdminRole, IsDriverRole
+from .models import (
+    DriverDocument,
+    DriverProfile,
+    FavoriteLocation,
+    User,
+    WalletTransaction,
+)
+from .permissions import IsAdminRole, IsDriverRole, IsNotTemporarilyBlocked
 from .serializers import (
     DriverDocumentSerializer,
     DriverLocationUpdateSerializer,
@@ -94,6 +101,14 @@ def firebase_token_exchange(request):
                 user.generate_referral_code()
     except IntegrityError:
         return Response({'error': 'Firebase identity conflicts with an existing account.'}, status=409)
+
+    if not user.is_active:
+        return Response({'error': 'This account is inactive.'}, status=403)
+    if user.is_temporarily_blocked and user.block_until and user.block_until > timezone.now():
+        return Response({
+            'error': 'Account temporarily blocked due to excessive cancellations.',
+            'blocked_until': user.block_until,
+        }, status=403)
 
     return Response({
         'user': UserSerializer(user, context={'request': request}).data,
@@ -198,9 +213,17 @@ def user_profile(request):
         profile = getattr(user, 'driver_profile', None)
         if profile is None:
             return Response({'error': 'Driver profile not found.'}, status=404)
-        if profile.status not in ('pending', 'rejected'):
+        maintenance_fields = {
+            'last_oil_change_date',
+            'vehicle_inspection_expiry',
+            'insurance_renewal_date',
+        }
+        if (
+            profile.status not in ('pending', 'rejected')
+            and not set(profile_data).issubset(maintenance_fields)
+        ):
             return Response(
-                {'error': 'Driver details can only be edited while awaiting approval.'},
+                {'error': 'Approved drivers can only update maintenance dates.'},
                 status=403,
             )
 
@@ -269,7 +292,7 @@ def update_driver_location(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsDriverRole])
+@permission_classes([IsAuthenticated, IsDriverRole, IsNotTemporarilyBlocked])
 def driver_toggle_online(request):
     is_online = request.data.get('is_online')
     if not isinstance(is_online, bool):
@@ -425,27 +448,66 @@ def favorite_locations(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def apply_referral_code(request):
     code = str(request.data.get('referral_code', '')).strip().upper()
     if not code:
         return Response({'error': 'referral_code is required.'}, status=400)
-    if request.user.referred_by:
-        return Response({'error': 'A referral code has already been applied.'}, status=400)
-    referrer = User.objects.filter(referral_code=code).first()
-    if not referrer:
+    referrer_id = User.objects.filter(referral_code=code).values_list(
+        'id',
+        flat=True,
+    ).first()
+    if referrer_id is None:
         return Response({'error': 'Invalid referral code.'}, status=404)
-    if referrer == request.user:
+    if referrer_id == request.user.pk:
         return Response({'error': 'Cannot use your own referral code.'}, status=400)
 
-    request.user.referred_by = referrer
-    request.user.referral_bonus_etb = 10.0
-    request.user.save(update_fields=['referred_by', 'referral_bonus_etb'])
+    locked_users = {
+        user.pk: user
+        for user in User.objects.select_for_update()
+        .filter(pk__in=[request.user.pk, referrer_id])
+        .order_by('pk')
+    }
+    new_user = locked_users.get(request.user.pk)
+    referrer = locked_users.get(referrer_id)
+    if new_user is None or referrer is None or referrer.referral_code != code:
+        return Response({'error': 'Invalid referral code.'}, status=404)
+    if new_user.referred_by_id:
+        return Response({'error': 'A referral code has already been applied.'}, status=400)
+
+    reward = Decimal('10.00')
+    new_user.referred_by = referrer
+    new_user.referral_bonus_etb = 10.0
+    new_user.wallet_balance_etb += reward
     referrer.referral_bonus_etb += 10.0
-    referrer.save(update_fields=['referral_bonus_etb'])
+    referrer.wallet_balance_etb += reward
+    new_user.save(update_fields=[
+        'referred_by',
+        'referral_bonus_etb',
+        'wallet_balance_etb',
+    ])
+    referrer.save(update_fields=['referral_bonus_etb', 'wallet_balance_etb'])
+    WalletTransaction.objects.bulk_create([
+        WalletTransaction(
+            user=new_user,
+            transaction_type='referral_credit',
+            amount_etb=reward,
+            description=f'Referral reward for using {code}',
+            idempotency_key=f'referral:{new_user.pk}:new-user',
+        ),
+        WalletTransaction(
+            user=referrer,
+            transaction_type='referral_credit',
+            amount_etb=reward,
+            description=f'Referral reward for inviting {new_user.username}',
+            idempotency_key=f'referral:{new_user.pk}:referrer',
+        ),
+    ])
     return Response({
         'message': 'Referral code applied successfully.',
         'bonus_received': 10.0,
         'referred_by': referrer.full_name or referrer.username,
+        'wallet_balance_etb': new_user.wallet_balance_etb,
     })
 
 
@@ -457,7 +519,14 @@ def referral_status(request):
     return Response({
         'referral_code': request.user.referral_code,
         'referral_bonus_etb': request.user.referral_bonus_etb,
+        'wallet_balance_etb': request.user.wallet_balance_etb,
         'referred_count': User.objects.filter(referred_by=request.user).count(),
+        'wallet_transactions': [{
+            'transaction_type': item.transaction_type,
+            'amount_etb': item.amount_etb,
+            'description': item.description,
+            'created_at': item.created_at,
+        } for item in request.user.wallet_transactions.all()[:20]],
     })
 
 

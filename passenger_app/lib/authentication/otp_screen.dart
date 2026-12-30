@@ -6,6 +6,7 @@ import 'package:passenger_app/authentication/user_information_screen.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import 'package:passenger_app/pages/blocked_screen.dart';
 import 'package:passenger_app/pages/home_page.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 class OTPScreen extends StatefulWidget {
   final String verificationId;
@@ -21,6 +22,7 @@ class _OTPScreenState extends State<OTPScreen> {
   String? smsCode;
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     final authRepo = Provider.of<AuthenticationProvider>(context, listen: true);
     return SafeArea(
       child: Scaffold(
@@ -30,8 +32,8 @@ class _OTPScreenState extends State<OTPScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text(
-                  'Verification',
+                Text(
+                  strings.verificationTitle,
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -40,8 +42,8 @@ class _OTPScreenState extends State<OTPScreen> {
                 const SizedBox(
                   height: 10,
                 ),
-                const Text(
-                  'Enter The OPT Code Sent To Your Phone Number',
+                Text(
+                  strings.enterOtpCode,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,
@@ -107,8 +109,8 @@ class _OTPScreenState extends State<OTPScreen> {
                   height: 25,
                 ),
 
-                const Text(
-                  'Didn\'t Receive Any Code?',
+                Text(
+                  strings.didNotReceiveCode,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
@@ -132,8 +134,8 @@ class _OTPScreenState extends State<OTPScreen> {
                       ),
                     ),
                     onPressed: () {},
-                    child: const Text(
-                      "Resend",
+                    child: Text(
+                      strings.resendCode,
                       style: TextStyle(
                         fontSize: 16, // Button text size
                         color: Colors.black, // Button text color
@@ -150,6 +152,7 @@ class _OTPScreenState extends State<OTPScreen> {
   }
 
   void verifyOTP({required String smsCode}) {
+    final strings = AppLocalizations.of(context)!;
     final authProvider =
         Provider.of<AuthenticationProvider>(context, listen: false);
     authProvider.verifyOTP(
@@ -184,7 +187,7 @@ class _OTPScreenState extends State<OTPScreen> {
               // Navigate to driver registration if profile is incomplete
               navigate(isSingedIn: false);
               commonMethods.displaySnackBar(
-                "Fill your missing information!",
+                strings.fillMissingInfo,
                 context,
               );
             }

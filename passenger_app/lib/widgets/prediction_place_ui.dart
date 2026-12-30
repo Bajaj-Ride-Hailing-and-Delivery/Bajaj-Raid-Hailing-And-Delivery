@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:passenger_app/appInfo/app_info.dart';
 import 'package:passenger_app/global/global_var.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import 'package:passenger_app/models/address_models.dart';
 import 'package:passenger_app/models/landmark_model.dart';
@@ -20,6 +21,7 @@ class PredictionPlaceUI extends StatefulWidget {
 
 class _PredictionPlaceUIState extends State<PredictionPlaceUI> {
   fetchClickedPlaceDetails(String placeId) async {
+    final strings = AppLocalizations.of(context)!;
     // Ensure landmarks are loaded
     if (!LandmarkService().isLoaded || LandmarkService().allLandmarks.isEmpty) {
       await LandmarkService().loadLandmarks();
@@ -66,7 +68,7 @@ class _PredictionPlaceUIState extends State<PredictionPlaceUI> {
         barrierDismissible: false,
         context: context,
         builder: (BuildContext context) =>
-            LoadingDialog(messageText: "Getting details..."),
+            LoadingDialog(messageText: strings.gettingPlaceDetails),
       );
 
       String urlPlaceDetailAPI =
@@ -97,7 +99,8 @@ class _PredictionPlaceUIState extends State<PredictionPlaceUI> {
 
     // Default safe fallback for Debre Markos
     AddressModel dropOffLocation = AddressModel();
-    dropOffLocation.placeName = widget.predictedPlaceData?.main_text ?? "Debre Markos Destination";
+    dropOffLocation.placeName =
+        widget.predictedPlaceData?.main_text ?? strings.defaultDestinationName;
     dropOffLocation.latitudePosition = 10.3362;
     dropOffLocation.longitudePosition = 37.7292;
     dropOffLocation.placeID = placeId;

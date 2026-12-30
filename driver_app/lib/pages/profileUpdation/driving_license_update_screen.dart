@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/pages/profileUpdation/cninc_update_screen.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../providers/registration_provider.dart';
 
 class DrivingLicenseUpdateScreen extends StatefulWidget {
@@ -21,17 +22,21 @@ class _DrivingLicenseUpdateScreenState
   @override
   Widget build(BuildContext context) {
     final _formKey = GlobalKey<FormState>();
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Driving License'),
+          title: Text(strings.drivingLicenseTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Colors.black),
+              ),
             ),
           ],
         ),
@@ -46,7 +51,7 @@ class _DrivingLicenseUpdateScreenState
                   // CNIC Front Side Upload
                   _buildImagePickerFront(
                       context,
-                      'License (Front Side - First Capture Then Crop)',
+                      strings.licenseFrontLabel,
                       registrationProvider.drivingLicenseFrontImage,
                       () => registrationProvider
                           .pickAndCropDrivingLicenseImage(true)),
@@ -55,7 +60,7 @@ class _DrivingLicenseUpdateScreenState
                   // CNIC Back Side Upload
                   _buildImagePickerBack(
                       context,
-                      'License (Back Side - First Capture Then Crop)',
+                      strings.licenseBackLabel,
                       registrationProvider.drivingLicenseBackImage,
                       () => registrationProvider
                           .pickAndCropDrivingLicenseImage(false)),
@@ -77,9 +82,9 @@ class _DrivingLicenseUpdateScreenState
                     ),
                     child: TextFormField(
                       controller: registrationProvider.drivingLicenseController,
-                      decoration: const InputDecoration(
-                        labelText: 'License Number',
-                        helperText: 'Format: ST-24-7174',
+                      decoration: InputDecoration(
+                        labelText: strings.licenseNumberField,
+                        helperText: strings.licenseFormatExample,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.all(
                             Radius.circular(12),
@@ -90,11 +95,11 @@ class _DrivingLicenseUpdateScreenState
                       keyboardType: TextInputType.text,
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'License Number is required';
+                          return strings.licenseNumberRequired;
                         }
                         if (!registrationProvider.licenseRegExp
                             .hasMatch(value)) {
-                          return 'Please enter a valid license number in ST-24-7174 format';
+                          return strings.licenseNumberInvalid;
                         }
                         return null;
                       },
@@ -118,7 +123,7 @@ class _DrivingLicenseUpdateScreenState
                                       .updatedriverLicenseInfo(context);
 
                                   commonMethods.displaySnackBar(
-                                      "Data has been updated", context);
+                                      strings.dataUpdated, context);
                                 } catch (e) {
                                   print("Error while saving data: $e");
                                 } finally {}
@@ -135,8 +140,10 @@ class _DrivingLicenseUpdateScreenState
                           ? const CircularProgressIndicator(
                               color: Colors.black,
                             )
-                          : const Text('Update',
-                              style: TextStyle(color: Colors.white)),
+                          : Text(
+                              strings.updateAction,
+                              style: const TextStyle(color: Colors.white),
+                            ),
                     ),
                   ),
                 ],
@@ -151,6 +158,7 @@ class _DrivingLicenseUpdateScreenState
 
 Widget _buildImagePickerFront(BuildContext context, String label,
     XFile? imageFile, VoidCallback onPressed) {
+  final strings = AppLocalizations.of(context)!;
   return Container(
     decoration: BoxDecoration(
       border: Border.all(color: Colors.black12),
@@ -186,9 +194,9 @@ Widget _buildImagePickerFront(BuildContext context, String label,
               Icons.camera_alt,
               color: Colors.black87,
             ),
-            label: const Text(
-              'Add a photo',
-              style: TextStyle(color: Colors.black87),
+            label: Text(
+              strings.addPhoto,
+              style: const TextStyle(color: Colors.black87),
             ),
           ),
         ),
@@ -202,6 +210,7 @@ Widget _buildImagePickerFront(BuildContext context, String label,
 
 Widget _buildImagePickerBack(BuildContext context, String label,
     XFile? imageFile, VoidCallback onPressed) {
+  final strings = AppLocalizations.of(context)!;
   return Container(
     decoration: BoxDecoration(
       border: Border.all(color: Colors.black12),
@@ -234,9 +243,9 @@ Widget _buildImagePickerBack(BuildContext context, String label,
               Icons.camera_alt,
               color: Colors.black87,
             ),
-            label: const Text(
-              'Add a photo',
-              style: TextStyle(color: Colors.black87),
+            label: Text(
+              strings.addPhoto,
+              style: const TextStyle(color: Colors.black87),
             ),
           ),
         ),

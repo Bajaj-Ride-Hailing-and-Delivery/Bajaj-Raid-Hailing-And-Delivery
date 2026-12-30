@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../l10n/app_localizations.dart';
+
 class HelpCenterPage extends StatelessWidget {
   const HelpCenterPage({super.key});
 
@@ -15,10 +17,11 @@ class HelpCenterPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Help & Support / የእርዳታ ማዕከል',
+        title: Text(
+          strings.helpAndSupport,
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
@@ -47,12 +50,12 @@ class HelpCenterPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
                     Icon(Icons.headset_mic, color: Colors.white, size: 28),
                     SizedBox(width: 10),
                     Text(
-                      'Municipal Support Line',
+                      strings.municipalSupportLine,
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 18,
@@ -62,8 +65,8 @@ class HelpCenterPage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Debre Markos City Bajaj & Taxi Transport Authority Hotline:',
+                Text(
+                  strings.authorityHotline,
                   style: TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -79,7 +82,7 @@ class HelpCenterPage extends StatelessWidget {
                       ),
                       onPressed: () => _callNumber("+251587711234"),
                       icon: const Icon(Icons.phone, size: 18),
-                      label: const Text('Call Dispatch'),
+                      label: Text(strings.callDispatch),
                     ),
                     const SizedBox(width: 12),
                     OutlinedButton.icon(
@@ -92,7 +95,7 @@ class HelpCenterPage extends StatelessWidget {
                       ),
                       onPressed: () => _callNumber("991"),
                       icon: const Icon(Icons.security, size: 18),
-                      label: const Text('Police (991)'),
+                      label: Text(strings.policeCall),
                     ),
                   ],
                 ),
@@ -102,8 +105,8 @@ class HelpCenterPage extends StatelessWidget {
           const SizedBox(height: 20),
 
           // FAQ Section
-          const Text(
-            'Frequently Asked Questions / ተደጋግመው የሚጠየቁ ጥያቄዎች',
+          Text(
+            strings.frequentlyAskedQuestions,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.bold,
@@ -113,31 +116,24 @@ class HelpCenterPage extends StatelessWidget {
           const SizedBox(height: 10),
 
           _buildFaqItem(
-            'How do I receive ride bookings? (ጉዞ እንዴት እቀበላለሁ?)',
-            '1. Tap "GO ONLINE NOW" at the top of the map.\n'
-            '2. Keep your phone sound on. When a passenger books, an alert sound will play and the pickup landmark (e.g. Shewa Ber Market) will appear.\n'
-            '3. Tap "ACCEPT" within 20 seconds to confirm the trip.',
+            strings.receiveBookingsQuestion,
+            strings.receiveBookingsAnswer,
           ),
           _buildFaqItem(
-            'How is the Bajaj fare calculated? (የባጃጅ ክፍያ ስሌት)',
-            'Debre Markos Municipal Standard Tariff:\n'
-            '• Base pickup fare: 25.00 ETB\n'
-            '• Distance rate: 15.00 ETB per kilometer\n'
-            '• Duration rate: 1.00 ETB per minute\n'
-            '• Minimum fare: 30.00 ETB\n'
-            'The passenger may also submit an upfront bid (+/- 20%) which appears on your screen.',
+            strings.fareCalculationQuestion,
+            strings.fareCalculationAnswer,
           ),
           _buildFaqItem(
-            'How do package delivery trips work? (የዕቃ ማድረስ አገልግሎት)',
-            'For package delivery, the passenger gives the recipient a secret 4-digit Delivery PIN. When you arrive at the recipient location, request the 4-digit PIN and enter it into the app before tapping "CONFIRM HANDOVER".',
+            strings.deliveryTripsQuestion,
+            strings.deliveryTripsAnswer,
           ),
           _buildFaqItem(
-            'How are earnings and payment settled? (ክፍያ አሰባሰብ)',
-            'Passengers settle payment either in Cash (ጥሬ ገንዘብ) or via Telebirr (ቴሌብር). Once payment is received, tap "CONFIRM PAYMENT RECEIVED" to record your earnings in ETB.',
+            strings.paymentSettlementQuestion,
+            strings.paymentSettlementAnswer,
           ),
           _buildFaqItem(
-            'Office Location (የማህበሩ ቢሮ)',
-            'East Gojjam Transport Office, Shewa Ber Market Terminal, Kebele 02, Debre Markos, Ethiopia.',
+            strings.officeLocationQuestion,
+            strings.officeLocationAnswer,
           ),
         ],
       ),

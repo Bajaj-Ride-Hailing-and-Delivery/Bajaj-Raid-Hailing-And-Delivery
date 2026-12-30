@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../providers/trips_provider.dart';
 
 class TripsHistoryPage extends StatefulWidget {
@@ -20,89 +21,96 @@ class _TripsHistoryPageState extends State<TripsHistoryPage> {
   @override
   Widget build(BuildContext context) {
     final tripProvider = Provider.of<TripProvider>(context);
+    final strings = AppLocalizations.of(context)!;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Completed Trips'),
+        title: Text(strings.myCompletedTrips),
       ),
       body: tripProvider.isLoading
           ? const Center(child: CircularProgressIndicator())
-          : tripProvider.completedTrips.isEmpty
-              ? const Center(
-                  child: Text(
-                    "No record found.",
-                    style: TextStyle(color: Colors.black),
-                  ),
-                )
-              : ListView.builder(
-                  itemCount: tripProvider.completedTrips.length,
-                  itemBuilder: (context, index) {
-                    var trip = tripProvider.completedTrips[index];
-                    return Card(
-                      margin: const EdgeInsets.all(10),
-                      color: Colors.white,
-                      elevation: 6,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Image.asset(
-                                  'assets/images/initial.png',
-                                  height: 16,
-                                  width: 16,
-                                ),
-                                const SizedBox(width: 18),
-                                Expanded(
-                                  child: Text(
-                                    trip["pickUpAddress"].toString(),
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.black,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  "ETB ${trip["fareAmount"]}",
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.black,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Image.asset(
-                                  'assets/images/final.png',
-                                  height: 16,
-                                  width: 16,
-                                ),
-                                const SizedBox(width: 18),
-                                Expanded(
-                                  child: Text(
-                                    trip["dropOffAddress"].toString(),
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.black,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+          : tripProvider.errorMessage != null
+              ? Center(child: Text(tripProvider.errorMessage!))
+              : tripProvider.completedTrips.isEmpty
+                  ? Center(
+                      child: Text(
+                        strings.noTripRecords,
+                        style: TextStyle(color: Colors.black),
                       ),
-                    );
-                  },
-                ),
+                    )
+                  : ListView.builder(
+                      itemCount: tripProvider.completedTrips.length,
+                      itemBuilder: (context, index) {
+                        var trip = tripProvider.completedTrips[index];
+                        return Card(
+                          margin: const EdgeInsets.all(10),
+                          color: Colors.white,
+                          elevation: 6,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Image.asset(
+                                      'assets/images/initial.png',
+                                      height: 16,
+                                      width: 16,
+                                    ),
+                                    const SizedBox(width: 18),
+                                    Expanded(
+                                      child: Text(
+                                        trip["pickup_landmark_name"]
+                                                ?.toString() ??
+                                            strings.pickup,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.black,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      "ETB ${trip["fare_amount_etb"] ?? 0}",
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.black,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Image.asset(
+                                      'assets/images/final.png',
+                                      height: 16,
+                                      width: 16,
+                                    ),
+                                    const SizedBox(width: 18),
+                                    Expanded(
+                                      child: Text(
+                                        trip["dropoff_landmark_name"]
+                                                ?.toString() ??
+                                            strings.destination,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.black,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
     );
   }
 }

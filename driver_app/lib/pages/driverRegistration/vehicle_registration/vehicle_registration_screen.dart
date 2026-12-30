@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
+import '../../../l10n/app_localizations.dart';
+import '../registration_form_theme.dart';
 
 class VehicleRegistrationScreen extends StatefulWidget {
   const VehicleRegistrationScreen({super.key});
@@ -17,12 +19,13 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'Vehicle Registration Certificate',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          title: Text(
+            strings.registrationCertificateTitle,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
           centerTitle: true,
           actions: [
@@ -30,73 +33,81 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Color(0xFFFFB300)),
+              ),
             ),
           ],
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SingleChildScrollView(
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // CNIC Front Side Upload
-                  _buildImagePickerFront(
-                      context,
-                      'Vehicle Certificate (Front Side)',
-                      registrationProvider.vehicleRegistrationFrontImage,
-                      () => registrationProvider
-                          .pickAndCropVehicleRegistrationImages(true)),
-                  const SizedBox(height: 16),
+          child: Theme(
+            data: registrationFormTheme(context),
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // CNIC Front Side Upload
+                    _buildImagePickerFront(
+                        context,
+                        strings.vehicleCertificateFront,
+                        registrationProvider.vehicleRegistrationFrontImage,
+                        () => registrationProvider
+                            .pickAndCropVehicleRegistrationImages(true)),
+                    const SizedBox(height: 16),
 
-                  // CNIC Back Side Upload
-                  _buildImagePickerBack(
-                      context,
-                      'Vehicle Certificate (Back Side)',
-                      registrationProvider.vehicleRegistrationBackImage,
-                      () => registrationProvider
-                          .pickAndCropVehicleRegistrationImages(false)),
-                  const SizedBox(height: 16),
+                    // CNIC Back Side Upload
+                    _buildImagePickerBack(
+                        context,
+                        strings.vehicleCertificateBack,
+                        registrationProvider.vehicleRegistrationBackImage,
+                        () => registrationProvider
+                            .pickAndCropVehicleRegistrationImages(false)),
+                    const SizedBox(height: 16),
 
-                  // Submit button
-                  SizedBox(
-                    width: MediaQuery.of(context).size.width * 0.9,
-                    height: MediaQuery.of(context).size.height * 0.09,
-                    child: ElevatedButton(
-                      onPressed: registrationProvider
-                                      .vehicleRegistrationFrontImage !=
-                                  null &&
-                              registrationProvider
-                                      .vehicleRegistrationBackImage !=
-                                  null
-                          ? () async {
-                              if (_formKey.currentState?.validate() == true) {
-                                try {
-                                  //await registrationProvider.saveUserData();
-                                  Navigator.pop(context, true);
-                                } catch (e) {
-                                  print("Error while saving data: $e");
-                                } finally {}
-                              }
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: registrationProvider
+                    // Submit button
+                    SizedBox(
+                      width: MediaQuery.of(context).size.width * 0.9,
+                      height: MediaQuery.of(context).size.height * 0.09,
+                      child: ElevatedButton(
+                        onPressed: registrationProvider
                                         .vehicleRegistrationFrontImage !=
                                     null &&
                                 registrationProvider
                                         .vehicleRegistrationBackImage !=
                                     null
-                            ? Colors.green
-                            : Colors.grey,
+                            ? () async {
+                                if (_formKey.currentState?.validate() == true) {
+                                  try {
+                                    //await registrationProvider.saveUserData();
+                                    Navigator.pop(context, true);
+                                  } catch (e) {
+                                    print("Error while saving data: $e");
+                                  } finally {}
+                                }
+                              }
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: registrationProvider
+                                          .vehicleRegistrationFrontImage !=
+                                      null &&
+                                  registrationProvider
+                                          .vehicleRegistrationBackImage !=
+                                      null
+                              ? Colors.green
+                              : Colors.grey,
+                        ),
+                        child: Text(
+                          strings.done,
+                          style: const TextStyle(color: Colors.white),
+                        ),
                       ),
-                      child: const Text('Done',
-                          style: TextStyle(color: Colors.white)),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -107,6 +118,7 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
 
   Widget _buildImagePickerFront(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -144,9 +156,9 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),
@@ -160,6 +172,7 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
 
   Widget _buildImagePickerBack(BuildContext context, String label,
       XFile? imageFile, VoidCallback onPressed) {
+    final strings = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black12),
@@ -193,9 +206,9 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
                 Icons.camera_alt,
                 color: Colors.black87,
               ),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                strings.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),

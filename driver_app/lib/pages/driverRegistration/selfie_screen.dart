@@ -4,6 +4,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
+import '../../l10n/app_localizations.dart';
+import 'registration_form_theme.dart';
+
 class SelfieScreen extends StatefulWidget {
   const SelfieScreen({super.key});
 
@@ -14,61 +17,68 @@ class SelfieScreen extends StatefulWidget {
 class _SelfieScreenState extends State<SelfieScreen> {
   @override
   Widget build(BuildContext context) {
-
+    final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
       builder: (context, registrationProvider, child) => Scaffold(
         appBar: AppBar(
-          title: const Text('Selfie With Kebele ID'),
+          title: Text(strings.selfieWithIdTitle),
           centerTitle: true,
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('Close', style: TextStyle(color: Colors.black)),
+              child: Text(
+                strings.closeAction,
+                style: const TextStyle(color: Color(0xFFFFB300)),
+              ),
             ),
           ],
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildImagePicker(
-                    context,
-                    'ID Confirmation',
-                    registrationProvider.cnicWithSelfieImage,
-                    registrationProvider.pickCnincImageWithSelfie,
-                    'Bring your Kebele / National ID in front of you and take a photo as an example. The photo should clearly show your face and ID card in good lighting.'
-                    ),
-                const SizedBox(height: 16),
-
-                SizedBox(
-                  width: MediaQuery.of(context).size.width * 0.9,
-                  height: MediaQuery.of(context).size.height * 0.09,
-                  child: ElevatedButton(
-                    onPressed: registrationProvider.cnicWithSelfieImage != null
-                        ? () async {
-                            try {
-                              //await registrationProvider.saveUserData();
-                              Navigator.pop(context, true);
-                            } catch (e) {
-                              print("Error while saving data: $e");
-                            } finally {}
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor:
+          child: Theme(
+            data: registrationFormTheme(context),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildImagePicker(
+                      context,
+                      strings.selfieWithIdTitle,
+                      registrationProvider.cnicWithSelfieImage,
+                      registrationProvider.pickCnincImageWithSelfie,
+                      strings.selfieWithIdInstructions),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: MediaQuery.of(context).size.width * 0.9,
+                    height: MediaQuery.of(context).size.height * 0.09,
+                    child: ElevatedButton(
+                      onPressed:
                           registrationProvider.cnicWithSelfieImage != null
-                              ? Colors.green
-                              : Colors.grey,
+                              ? () async {
+                                  try {
+                                    //await registrationProvider.saveUserData();
+                                    Navigator.pop(context, true);
+                                  } catch (e) {
+                                    print("Error while saving data: $e");
+                                  } finally {}
+                                }
+                              : null,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor:
+                            registrationProvider.cnicWithSelfieImage != null
+                                ? Colors.green
+                                : Colors.grey,
+                      ),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
-                    child: const Text('Done',
-                        style: TextStyle(color: Colors.white)),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -110,9 +120,9 @@ class _SelfieScreenState extends State<SelfieScreen> {
             child: TextButton.icon(
               onPressed: onPressed,
               icon: const Icon(Icons.camera_alt, color: Colors.black87),
-              label: const Text(
-                'Add a photo',
-                style: TextStyle(color: Colors.black87),
+              label: Text(
+                AppLocalizations.of(context)!.addPhoto,
+                style: const TextStyle(color: Colors.black87),
               ),
             ),
           ),

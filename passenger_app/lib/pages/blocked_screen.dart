@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:passenger_app/authentication/register_screen.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 class BlockedScreen extends StatefulWidget {
   const BlockedScreen({super.key});
@@ -11,6 +12,7 @@ class BlockedScreen extends StatefulWidget {
 class _BlockedScreenState extends State<BlockedScreen> {
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return SafeArea(
       child: Scaffold(
         body: Center(
@@ -22,8 +24,8 @@ class _BlockedScreenState extends State<BlockedScreen> {
               crossAxisAlignment: CrossAxisAlignment
                   .center, // Align content to the center horizontally
               children: [
-                const Text(
-                  "You are currently blocked by the admin.\nPlease contact the administrator for more information at gulzarsoft@gmail.com",
+                Text(
+                  strings.blockedAccountMessage,
                   textAlign: TextAlign.center, // Center the text alignment
                   style: TextStyle(
                     fontSize: 16, // Adjust the font size for readability
@@ -50,8 +52,8 @@ class _BlockedScreenState extends State<BlockedScreen> {
                         ),
                       );
                     },
-                    child: const Text(
-                      "OK",
+                    child: Text(
+                      strings.okAction,
                       style: TextStyle(
                         fontSize: 16, // Button text size
                         color: Colors.black, // Button text color

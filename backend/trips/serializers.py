@@ -15,7 +15,14 @@ class TariffSerializer(serializers.ModelSerializer):
 
 class TripSerializer(serializers.ModelSerializer):
     passenger_name = serializers.SerializerMethodField()
+    passenger_phone = serializers.SerializerMethodField()
     driver_name = serializers.SerializerMethodField()
+    driver_phone = serializers.SerializerMethodField()
+    driver_vehicle = serializers.SerializerMethodField()
+    driver_plate = serializers.SerializerMethodField()
+    driver_firebase_uid = serializers.SerializerMethodField()
+    driver_latitude = serializers.SerializerMethodField()
+    driver_longitude = serializers.SerializerMethodField()
 
     class Meta:
         model = Trip
@@ -24,8 +31,31 @@ class TripSerializer(serializers.ModelSerializer):
     def get_passenger_name(self, obj):
         return obj.passenger.full_name or obj.passenger.username
 
+    def get_passenger_phone(self, obj):
+        return obj.passenger.phone_number or ''
+
     def get_driver_name(self, obj):
         return obj.driver.full_name if obj.driver else None
+
+    def get_driver_phone(self, obj):
+        return obj.driver.phone_number if obj.driver else ''
+
+    def get_driver_vehicle(self, obj):
+        return obj.driver.bajaj_model if obj.driver else ''
+
+    def get_driver_plate(self, obj):
+        return obj.driver.vehicle_plate if obj.driver else ''
+
+    def get_driver_firebase_uid(self, obj):
+        if not obj.driver:
+            return None
+        return obj.driver.user.firebase_uid
+
+    def get_driver_latitude(self, obj):
+        return obj.driver.current_latitude if obj.driver else None
+
+    def get_driver_longitude(self, obj):
+        return obj.driver.current_longitude if obj.driver else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -79,6 +109,11 @@ class TripCreateInputSerializer(serializers.Serializer):
     pickup_longitude = serializers.FloatField(min_value=37.5, max_value=38.0)
     dropoff_latitude = serializers.FloatField(min_value=10.0, max_value=10.6)
     dropoff_longitude = serializers.FloatField(min_value=37.5, max_value=38.0)
+    package_note = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=500,
+    )
     recipient_name = serializers.CharField(required=False, allow_blank=True)
     recipient_phone = serializers.CharField(required=False, allow_blank=True)
     payment_method = serializers.ChoiceField(
@@ -88,6 +123,23 @@ class TripCreateInputSerializer(serializers.Serializer):
     )
     scheduled_for = serializers.DateTimeField(required=False, allow_null=True)
     insurance_opted = serializers.BooleanField(required=False, default=False)
+    bid_amount_etb = serializers.FloatField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+    )
+
+    def validate_bid_amount_etb(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError('Bid must be greater than zero ETB.')
+        return value
+
+    def validate_insurance_opted(self, value):
+        if value:
+            raise serializers.ValidationError(
+                'Trip protection is unavailable until coverage terms are approved.'
+            )
+        return value
 
     def validate_scheduled_for(self, value):
         if value is None:

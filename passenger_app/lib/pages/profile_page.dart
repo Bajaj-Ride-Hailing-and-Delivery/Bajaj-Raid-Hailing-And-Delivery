@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:passenger_app/global/global_var.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
@@ -21,7 +22,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
 
     setDriverInfo();
@@ -29,10 +29,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          "My Profile",
+        title: Text(
+          strings.profileTitle,
           style: TextStyle(fontSize: 15, color: Colors.white),
         ),
       ),
