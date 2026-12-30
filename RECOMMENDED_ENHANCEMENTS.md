@@ -4,6 +4,15 @@
 
 After analyzing all documentation, test results, and existing code, here are the recommended enhancements organized by priority and category.
 
+> **Current-repository note (December 30, 2026):** This roadmap is a
+> recommendation document, not a live implementation checklist. Some items
+> below were implemented after older sections were written. Do not treat an
+> old status line as current without checking
+> [IMPLEMENTATION_PROGRESS.md](./IMPLEMENTATION_PROGRESS.md). PR #3 was merged
+> and CI run #88 passed both APK builds and the Firebase Realtime Database
+> rules test. The project still needs live end-to-end verification, FCM
+> delivery testing, and production Firebase-rule deployment approval.
+
 ---
 
 ## 🔥 PRIORITY 1: Critical Features (Must-Have)
