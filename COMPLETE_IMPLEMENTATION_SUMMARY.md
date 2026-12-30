@@ -1,4 +1,11 @@
-# 🎉 Complete Implementation Summary: All 20 Features
+# Historical Implementation Summary (December 2024)
+
+> This snapshot's “5 implemented / 15 documented” counts are outdated. For the
+> current status of all 20 planned features, see
+> [IMPLEMENTATION_PROGRESS.md](./IMPLEMENTATION_PROGRESS.md). Several features
+> still have integration, deployment, or live-verification caveats there.
+
+## Historical snapshot
 
 **Project:** BajajRideHalingAndDelivery - Debre Markos Smart Bajaj System  
 **Date:** December 26, 2024  

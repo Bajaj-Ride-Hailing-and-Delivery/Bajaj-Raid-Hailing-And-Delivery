@@ -160,7 +160,7 @@ class AuthCheck extends StatelessWidget {
                               );
                             }
                           },
-                          child: const Text('Retry'),
+                          child: Text(AppLocalizations.of(context)!.retry),
                         ),
                       ],
                     ),

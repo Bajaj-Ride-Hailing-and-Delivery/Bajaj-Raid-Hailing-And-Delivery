@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 import '../../../l10n/app_localizations.dart';
+import '../registration_form_theme.dart';
 
 class VehicleRegistrationScreen extends StatefulWidget {
   const VehicleRegistrationScreen({super.key});
@@ -34,76 +35,79 @@ class _VehicleRegistrationScreenState extends State<VehicleRegistrationScreen> {
               },
               child: Text(
                 strings.closeAction,
-                style: const TextStyle(color: Colors.black),
+                style: const TextStyle(color: Color(0xFFFFB300)),
               ),
             ),
           ],
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SingleChildScrollView(
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // CNIC Front Side Upload
-                  _buildImagePickerFront(
-                      context,
-                      strings.vehicleCertificateFront,
-                      registrationProvider.vehicleRegistrationFrontImage,
-                      () => registrationProvider
-                          .pickAndCropVehicleRegistrationImages(true)),
-                  const SizedBox(height: 16),
+          child: Theme(
+            data: registrationFormTheme(context),
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // CNIC Front Side Upload
+                    _buildImagePickerFront(
+                        context,
+                        strings.vehicleCertificateFront,
+                        registrationProvider.vehicleRegistrationFrontImage,
+                        () => registrationProvider
+                            .pickAndCropVehicleRegistrationImages(true)),
+                    const SizedBox(height: 16),
 
-                  // CNIC Back Side Upload
-                  _buildImagePickerBack(
-                      context,
-                      strings.vehicleCertificateBack,
-                      registrationProvider.vehicleRegistrationBackImage,
-                      () => registrationProvider
-                          .pickAndCropVehicleRegistrationImages(false)),
-                  const SizedBox(height: 16),
+                    // CNIC Back Side Upload
+                    _buildImagePickerBack(
+                        context,
+                        strings.vehicleCertificateBack,
+                        registrationProvider.vehicleRegistrationBackImage,
+                        () => registrationProvider
+                            .pickAndCropVehicleRegistrationImages(false)),
+                    const SizedBox(height: 16),
 
-                  // Submit button
-                  SizedBox(
-                    width: MediaQuery.of(context).size.width * 0.9,
-                    height: MediaQuery.of(context).size.height * 0.09,
-                    child: ElevatedButton(
-                      onPressed: registrationProvider
-                                      .vehicleRegistrationFrontImage !=
-                                  null &&
-                              registrationProvider
-                                      .vehicleRegistrationBackImage !=
-                                  null
-                          ? () async {
-                              if (_formKey.currentState?.validate() == true) {
-                                try {
-                                  //await registrationProvider.saveUserData();
-                                  Navigator.pop(context, true);
-                                } catch (e) {
-                                  print("Error while saving data: $e");
-                                } finally {}
-                              }
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: registrationProvider
+                    // Submit button
+                    SizedBox(
+                      width: MediaQuery.of(context).size.width * 0.9,
+                      height: MediaQuery.of(context).size.height * 0.09,
+                      child: ElevatedButton(
+                        onPressed: registrationProvider
                                         .vehicleRegistrationFrontImage !=
                                     null &&
                                 registrationProvider
                                         .vehicleRegistrationBackImage !=
                                     null
-                            ? Colors.green
-                            : Colors.grey,
-                      ),
-                      child: Text(
-                        strings.done,
-                        style: const TextStyle(color: Colors.white),
+                            ? () async {
+                                if (_formKey.currentState?.validate() == true) {
+                                  try {
+                                    //await registrationProvider.saveUserData();
+                                    Navigator.pop(context, true);
+                                  } catch (e) {
+                                    print("Error while saving data: $e");
+                                  } finally {}
+                                }
+                              }
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: registrationProvider
+                                          .vehicleRegistrationFrontImage !=
+                                      null &&
+                                  registrationProvider
+                                          .vehicleRegistrationBackImage !=
+                                      null
+                              ? Colors.green
+                              : Colors.grey,
+                        ),
+                        child: Text(
+                          strings.done,
+                          style: const TextStyle(color: Colors.white),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

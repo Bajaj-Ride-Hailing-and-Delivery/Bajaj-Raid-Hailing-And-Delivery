@@ -8,6 +8,7 @@ import 'package:driver_app/pages/driverRegistration/driving_license_screen.dart'
 import 'package:driver_app/pages/driverRegistration/selfie_screen.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 import '../../l10n/app_localizations.dart';
+import 'registration_form_theme.dart';
 import 'vehicle_info_screen.dart';
 
 class DriverRegistration extends StatefulWidget {
@@ -55,131 +56,134 @@ class _DriverRegistrationState extends State<DriverRegistration> {
           child: SingleChildScrollView(
             child: Column(
               children: [
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(15),
-                    color: Colors.white,
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Colors.black12,
-                          offset: Offset(0, 2),
-                          blurRadius: 6.0),
-                    ],
-                  ),
-                  width: MediaQuery.of(context).size.width * 0.9,
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: 5,
-                    separatorBuilder: (context, index) => const Divider(
-                      color: Colors.grey,
-                      thickness: 0.3,
-                      indent: 0,
-                      endIndent: 0,
+                Theme(
+                  data: registrationFormTheme(context),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(15),
+                      color: Colors.white,
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Colors.black12,
+                            offset: Offset(0, 2),
+                            blurRadius: 6.0),
+                      ],
                     ),
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return _buildListTile(
-                          title: strings.basicInfoTitle,
-                          subtitle: strings.yourBasicInfo,
-                          isCompleted: isBasicInfoComplete,
-                          onTap: () async {
-                            bool? result = await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const BasicInfoScreen(),
-                              ),
-                            );
-                            if (result != null && result) {
-                              setState(() {
-                                isBasicInfoComplete = true;
-                                _recalculateAllComplete();
-                              });
-                            }
-                          },
-                        );
-                      } else if (index == 1) {
-                        return _buildListTile(
-                          title: strings.kebeleIdTitle,
-                          subtitle: strings.enterKebeleDetails,
-                          isCompleted: isCnicComplete,
-                          onTap: () async {
-                            bool? result = await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const CNICScreen(),
-                              ),
-                            );
-                            if (result != null && result) {
-                              setState(() {
-                                isCnicComplete = true;
-                                _recalculateAllComplete();
-                              });
-                            }
-                          },
-                        );
-                      } else if (index == 2) {
-                        return _buildListTile(
-                          title: strings.selfieWithIdTitle,
-                          subtitle: strings.takeSelfieWithId,
-                          isCompleted: isSelfieComplete,
-                          onTap: () async {
-                            bool? result = await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const SelfieScreen(),
-                              ),
-                            );
-                            if (result != null && result) {
-                              setState(() {
-                                isSelfieComplete = true;
-                                _recalculateAllComplete();
-                              });
-                            }
-                          },
-                        );
-                      } else if (index == 3) {
-                        return _buildListTile(
-                          title: strings.drivingLicenseInfoTitle,
-                          subtitle: strings.enterDrivingLicenseDetails,
-                          isCompleted: isDrivingLicenseInfoComplete,
-                          onTap: () async {
-                            bool? result = await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) =>
-                                    const DrivingLicenseScreen(),
-                              ),
-                            );
-                            if (result != null && result) {
-                              setState(() {
-                                isDrivingLicenseInfoComplete = true;
-                                _recalculateAllComplete();
-                              });
-                            }
-                          },
-                        );
-                      } else {
-                        return _buildListTile(
-                          title: strings.vehicleInfoTitle,
-                          subtitle: strings.enterVehicleDetails,
-                          isCompleted: isVehicleInfoComplete,
-                          onTap: () async {
-                            bool? result = await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => VehicleInfoScreen(),
-                              ),
-                            );
-                            if (result != null && result) {
-                              setState(() {
-                                isVehicleInfoComplete = true;
-                                _recalculateAllComplete();
-                              });
-                            }
-                          },
-                        );
-                      }
-                    },
+                    width: MediaQuery.of(context).size.width * 0.9,
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: 5,
+                      separatorBuilder: (context, index) => const Divider(
+                        color: Colors.grey,
+                        thickness: 0.3,
+                        indent: 0,
+                        endIndent: 0,
+                      ),
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return _buildListTile(
+                            title: strings.basicInfoTitle,
+                            subtitle: strings.yourBasicInfo,
+                            isCompleted: isBasicInfoComplete,
+                            onTap: () async {
+                              bool? result = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const BasicInfoScreen(),
+                                ),
+                              );
+                              if (result != null && result) {
+                                setState(() {
+                                  isBasicInfoComplete = true;
+                                  _recalculateAllComplete();
+                                });
+                              }
+                            },
+                          );
+                        } else if (index == 1) {
+                          return _buildListTile(
+                            title: strings.kebeleIdTitle,
+                            subtitle: strings.enterKebeleDetails,
+                            isCompleted: isCnicComplete,
+                            onTap: () async {
+                              bool? result = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const CNICScreen(),
+                                ),
+                              );
+                              if (result != null && result) {
+                                setState(() {
+                                  isCnicComplete = true;
+                                  _recalculateAllComplete();
+                                });
+                              }
+                            },
+                          );
+                        } else if (index == 2) {
+                          return _buildListTile(
+                            title: strings.selfieWithIdTitle,
+                            subtitle: strings.takeSelfieWithId,
+                            isCompleted: isSelfieComplete,
+                            onTap: () async {
+                              bool? result = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const SelfieScreen(),
+                                ),
+                              );
+                              if (result != null && result) {
+                                setState(() {
+                                  isSelfieComplete = true;
+                                  _recalculateAllComplete();
+                                });
+                              }
+                            },
+                          );
+                        } else if (index == 3) {
+                          return _buildListTile(
+                            title: strings.drivingLicenseInfoTitle,
+                            subtitle: strings.enterDrivingLicenseDetails,
+                            isCompleted: isDrivingLicenseInfoComplete,
+                            onTap: () async {
+                              bool? result = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const DrivingLicenseScreen(),
+                                ),
+                              );
+                              if (result != null && result) {
+                                setState(() {
+                                  isDrivingLicenseInfoComplete = true;
+                                  _recalculateAllComplete();
+                                });
+                              }
+                            },
+                          );
+                        } else {
+                          return _buildListTile(
+                            title: strings.vehicleInfoTitle,
+                            subtitle: strings.enterVehicleDetails,
+                            isCompleted: isVehicleInfoComplete,
+                            onTap: () async {
+                              bool? result = await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => VehicleInfoScreen(),
+                                ),
+                              );
+                              if (result != null && result) {
+                                setState(() {
+                                  isVehicleInfoComplete = true;
+                                  _recalculateAllComplete();
+                                });
+                              }
+                            },
+                          );
+                        }
+                      },
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -201,8 +205,7 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                               );
                               CommonMethods commonMethods = CommonMethods();
                               commonMethods.displaySnackBar(
-                                  strings.accountCreated,
-                                  context);
+                                  strings.accountCreated, context);
                             } catch (e) {
                               print("Error while saving data: $e");
                             } finally {

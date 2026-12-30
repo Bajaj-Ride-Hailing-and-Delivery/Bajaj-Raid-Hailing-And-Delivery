@@ -393,6 +393,41 @@ abstract class AppLocalizations {
   String get ambulanceNumber;
   String get officeNumber;
   String get emergencyNumber;
+  String get myLocationTitle;
+  String get tripRequestFailed;
+  String get recipientPinLabel;
+  String get driverArriving;
+  String get driverOnTheWay;
+  String get driverHasArrived;
+  String get tripInProgress;
+  String get driverIsComing;
+  String get dropOffLocationStatus;
+  String get selectDestinationPrompt;
+  String get gettingDirections;
+  String get gettingPlaceDetails;
+  String get cancelTripFailed;
+  String get paymentConfirmationFailed;
+  String get defaultDestinationName;
+  String get defaultLocationName;
+  String get chatLabel;
+  String get blockedAccountMessage;
+  String get okAction;
+  String get verificationTitle;
+  String get enterOtpCode;
+  String get didNotReceiveCode;
+  String get resendCode;
+  String get fillMissingInfo;
+  String get continueWithGoogle;
+  String get continueWithApple;
+  String get messagingConsent;
+  String get enterMobileNumber;
+  String get orSeparator;
+  String get continueAction;
+  String get appleSignInUnavailable;
+  String get profileSetup;
+  String get enterFullName;
+  String get enterEmailAddress;
+  String get enterPhoneNumber;
 }
 
 class _AppLocalizationsDelegate

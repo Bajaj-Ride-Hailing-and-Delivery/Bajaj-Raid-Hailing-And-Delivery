@@ -382,4 +382,77 @@ class AppLocalizationsAm extends AppLocalizations {
   String get officeNumber => 'ቢሮ';
   @override
   String get emergencyNumber => 'የአደጋ ጊዜ';
+  @override
+  String get myLocationTitle => 'የእኔ አካባቢ';
+  @override
+  String get tripRequestFailed => 'የጉዞ ጥያቄውን መፍጠር አልተቻለም።';
+  @override
+  String get recipientPinLabel => 'የተቀባይ ፒን';
+  @override
+  String get driverArriving => 'ሹፌሩ እየደረሰ ነው';
+  @override
+  String get driverOnTheWay => 'ሹፌሩ በመንገድ ላይ ነው';
+  @override
+  String get driverHasArrived => 'ሹፌሩ ደርሷል';
+  @override
+  String get tripInProgress => 'ጉዞው በሂደት ላይ ነው';
+  @override
+  String get driverIsComing => 'ሹፌሩ እየመጣ ነው';
+  @override
+  String get dropOffLocationStatus => 'የመድረሻ ቦታ';
+  @override
+  String get selectDestinationPrompt => 'እባክዎ የመድረሻ ቦታ ይምረጡ';
+  @override
+  String get gettingDirections => 'አቅጣጫ በማግኘት ላይ...';
+  @override
+  String get gettingPlaceDetails => 'የቦታ ዝርዝሮችን በማግኘት ላይ...';
+  @override
+  String get cancelTripFailed => 'ጉዞውን መሰረዝ አልተቻለም።';
+  @override
+  String get paymentConfirmationFailed => 'ክፍያውን ማረጋገጥ አልተቻለም።';
+  @override
+  String get defaultDestinationName => 'የደብረ ማርቆስ መድረሻ';
+  @override
+  String get defaultLocationName => 'ደብረ ማርቆስ፣ ኢትዮጵያ';
+  @override
+  String get chatLabel => 'ውይይት';
+  @override
+  String get blockedAccountMessage =>
+      'በአስተዳዳሪው መለያዎ ታግዷል።\nለተጨማሪ መረጃ gulzarsoft@gmail.com ያነጋግሩ።';
+  @override
+  String get okAction => 'እሺ';
+  @override
+  String get verificationTitle => 'ማረጋገጫ';
+  @override
+  String get enterOtpCode => 'ወደ ስልክዎ የተላከውን የኦቲፒ ኮድ ያስገቡ';
+  @override
+  String get didNotReceiveCode => 'ምንም ኮድ አልደረሰዎትም?';
+  @override
+  String get resendCode => 'እንደገና ላክ';
+  @override
+  String get fillMissingInfo => 'የተቀረውን መረጃ ይሙሉ!';
+  @override
+  String get continueWithGoogle => 'በGoogle ይቀጥሉ';
+  @override
+  String get continueWithApple => 'በApple ይቀጥሉ';
+  @override
+  String get messagingConsent =>
+      'ከዚህ በኋላ በደብረ ማርቆስ ስማርት ሜትር ታክሲ የሚላኩ ስልክ፣ ዋትስአፕ ወይም ኤስኤምኤስ መልእክቶች ለመቀበል ፈቃድ ይሰጣሉ።';
+  @override
+  String get enterMobileNumber => 'የሞባይል ስልክ ቁጥርዎን ያስገቡ';
+  @override
+  String get orSeparator => 'ወይም';
+  @override
+  String get continueAction => 'ቀጥል';
+  @override
+  String get appleSignInUnavailable =>
+      'Apple መግቢያ በiOS መሳሪያዎች ላይ ብቻ ይገኛል።';
+  @override
+  String get profileSetup => 'የመገለጫ ማዋቀር';
+  @override
+  String get enterFullName => 'ሙሉ ስምዎን ያስገቡ';
+  @override
+  String get enterEmailAddress => 'ኢሜይል አድራሻዎን ያስገቡ';
+  @override
+  String get enterPhoneNumber => 'ስልክ ቁጥርዎን ያስገቡ';
 }

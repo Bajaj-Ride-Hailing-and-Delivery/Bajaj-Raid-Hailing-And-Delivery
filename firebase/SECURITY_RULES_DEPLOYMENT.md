@@ -13,7 +13,8 @@ The rules in `database.rules.json` match those paths:
 - Authenticated clients can read the online-driver location pool so passengers
   can display nearby drivers.
 - A driver can write only their own location record. Latitude, longitude,
-  heading (when supplied), and timestamp are validated.
+  heading (when supplied), and timestamp are validated; unexpected fields are
+  rejected.
 - Admin application access belongs to Django. Firebase Admin SDK operations
   bypass these client rules; there is no client-writable Firebase `role` field
   granting admin access.
@@ -48,8 +49,9 @@ The rules tests cover both allowed and denied cases:
 4. An authenticated passenger can read `/onlineDrivers` and a driver can write
    `/onlineDrivers/{theirUid}`.
 5. A driver cannot write another driver's location.
-6. Invalid coordinates, nonnumeric timestamps, and headings outside 0–360 are
-   rejected; a missing required location field is rejected.
+6. Invalid coordinates, nonnumeric timestamps, headings outside 0–360,
+   unexpected location fields, and missing required location fields are
+   rejected.
 
 Passing CI does not replace installing the APKs on real phones and checking
 Firebase sign-in, permissions, maps, GPS, and complete passenger/driver trip

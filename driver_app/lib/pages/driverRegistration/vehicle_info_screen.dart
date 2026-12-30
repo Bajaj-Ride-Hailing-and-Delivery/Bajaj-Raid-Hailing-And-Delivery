@@ -7,6 +7,7 @@ import 'package:driver_app/pages/driverRegistration/vehicle_registration/vehicle
 import 'package:driver_app/pages/driverRegistration/vehicle_registration/vehicle_registration_screen.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 import '../../l10n/app_localizations.dart';
+import 'registration_form_theme.dart';
 
 class VehicleInfoScreen extends StatefulWidget {
   @override
@@ -46,94 +47,97 @@ class _VehicleInfoScreenState extends State<VehicleInfoScreen> {
             child: Column(
               children: [
                 // Container holding the ListView
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(15),
-                    color: Colors.white,
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black12,
-                        offset: Offset(0, 2),
-                        blurRadius: 6.0,
-                      ),
-                    ],
-                  ),
-                  width: MediaQuery.of(context).size.width *
-                      0.9, // 90% of screen width
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: 3, // Number of items
-                    separatorBuilder: (context, index) => const Divider(
-                      color: Colors.grey,
-                      thickness: 0.3,
+                Theme(
+                  data: registrationFormTheme(context),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(15),
+                      color: Colors.white,
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black12,
+                          offset: Offset(0, 2),
+                          blurRadius: 6.0,
+                        ),
+                      ],
                     ),
-                    itemBuilder: (context, index) {
-                      switch (index) {
-                        case 0:
-                          return _buildListTile(
-                            title: strings.vehicleInfoTitle,
-                            subtitle: strings.enterVehicleDetails,
-                            isCompleted: isBasicInfoComplete,
-                            onTap: () async {
-                              bool? result = await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      const VehicleBasicInfoScreen(),
-                                ),
-                              );
-                              if (result != null && result) {
-                                setState(() {
-                                  isBasicInfoComplete = true;
-                                });
-                              }
-                            },
-                          );
-                        case 1:
-                          return _buildListTile(
-                            title: strings.vehiclePictureTitle,
-                            subtitle: strings.vehiclePictureInstructions,
-                            isCompleted: isVehiclePictureComplete,
-                            onTap: () async {
-                              bool? result = await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      const DriverCarImageScreeen(),
-                                ),
-                              );
-                              if (result != null && result) {
-                                setState(() {
-                                  isVehiclePictureComplete = true;
-                                });
-                              }
-                            },
-                          );
-                        case 2:
-                          return _buildListTile(
-                            title: strings.registrationCertificateTitle,
-                            subtitle: strings.uploadRegistrationCertificate,
-                            isCompleted: isCertificateOfVehicleComplete,
-                            onTap: () async {
-                              bool? result = await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      const VehicleRegistrationScreen(),
-                                ),
-                              );
-                              if (result != null && result) {
-                                setState(() {
-                                  isCertificateOfVehicleComplete = true;
-                                });
-                              }
-                            },
-                          );
-                        default:
-                          return const SizedBox
-                              .shrink(); // Return an empty widget for out-of-bounds
-                      }
-                    },
+                    width: MediaQuery.of(context).size.width *
+                        0.9, // 90% of screen width
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: 3, // Number of items
+                      separatorBuilder: (context, index) => const Divider(
+                        color: Colors.grey,
+                        thickness: 0.3,
+                      ),
+                      itemBuilder: (context, index) {
+                        switch (index) {
+                          case 0:
+                            return _buildListTile(
+                              title: strings.vehicleInfoTitle,
+                              subtitle: strings.enterVehicleDetails,
+                              isCompleted: isBasicInfoComplete,
+                              onTap: () async {
+                                bool? result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        const VehicleBasicInfoScreen(),
+                                  ),
+                                );
+                                if (result != null && result) {
+                                  setState(() {
+                                    isBasicInfoComplete = true;
+                                  });
+                                }
+                              },
+                            );
+                          case 1:
+                            return _buildListTile(
+                              title: strings.vehiclePictureTitle,
+                              subtitle: strings.vehiclePictureInstructions,
+                              isCompleted: isVehiclePictureComplete,
+                              onTap: () async {
+                                bool? result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        const DriverCarImageScreeen(),
+                                  ),
+                                );
+                                if (result != null && result) {
+                                  setState(() {
+                                    isVehiclePictureComplete = true;
+                                  });
+                                }
+                              },
+                            );
+                          case 2:
+                            return _buildListTile(
+                              title: strings.registrationCertificateTitle,
+                              subtitle: strings.uploadRegistrationCertificate,
+                              isCompleted: isCertificateOfVehicleComplete,
+                              onTap: () async {
+                                bool? result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        const VehicleRegistrationScreen(),
+                                  ),
+                                );
+                                if (result != null && result) {
+                                  setState(() {
+                                    isCertificateOfVehicleComplete = true;
+                                  });
+                                }
+                              },
+                            );
+                          default:
+                            return const SizedBox
+                                .shrink(); // Return an empty widget for out-of-bounds
+                        }
+                      },
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:passenger_app/appInfo/app_info.dart';
 import 'package:passenger_app/global/global_var.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 import 'package:passenger_app/models/address_models.dart';
 
 import '../models/direction_details.dart';
@@ -86,7 +87,8 @@ class CommonMethods {
       if (landmarkMatch != null) {
         humanReadableAddress = landmarkMatch.localizedDescription;
       } else {
-        humanReadableAddress = "Debre Markos, Ethiopia";
+        humanReadableAddress =
+            AppLocalizations.of(context)!.defaultLocationName;
       }
     } else if (landmarkMatch != null && landmarkMatch.distanceMeters < 100) {
       humanReadableAddress = "${landmarkMatch.landmark.nameAm} ($humanReadableAddress)";

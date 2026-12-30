@@ -10,12 +10,12 @@ Production Firebase and real-device workflows remain unverified.
 
 | Step | Feature | Current status |
 |---|---|---|
-| 1 | Firebase security rules | Rules and emulator tests are authored; the CI dependency lockfile is present and the workflow uses Node 24/JDK 25. CI and production rule deployment have not been run. |
+| 1 | Firebase security rules | Rules deny unauthenticated access, restrict user/driver profile access by UID, validate driver coordinates, and reject unexpected online-location fields. Emulator tests and CI workflow are authored; this workspace has not run the emulator, and production rule deployment has not been performed. |
 | 2 | Time-based fare | Implemented in Django fare calculation and routing. |
 | 3 | FCM notifications | Both mobile apps register FCM tokens with Django; trip/chat/scheduled notices use server-side FCM. Live delivery is unverified because service-account credentials are not present in this workspace. |
-| 4 | Payment selection | Cash, Telebirr, and CBE Birr are selectable. Cash/digital payment confirmation is a passenger assertion recorded by Django; digital transfers happen outside the app and are not verified or settled by a provider. The payment dialog now says this explicitly. Provider settlement needs official merchant API documentation/access. |
+| 4 | Payment selection | Cash, Telebirr, and CBE Birr remain selectable. Cash/digital payment confirmation is a passenger assertion recorded by Django; digital transfers happen outside the app and are not verified or settled by a provider. The payment dialog says this explicitly. Provider integration is deferred at the user's request until official merchant API access is available. |
 | 5 | Bid validation | Django validation is implemented and covered by backend tests. |
-| 6 | Driver offline detection | Heartbeat and offline-detection groundwork exists. Production scheduling and Firebase synchronization still need verification. |
+| 6 | Driver offline detection | Django heartbeat updates `last_seen_at`; approved online drivers stale beyond 5 minutes are marked offline by a scheduled Render cron. Passenger map now ignores and periodically removes driver locations older than 5 minutes. Mobile heartbeat and Firebase offline cleanup exist, but production scheduling and live Firebase synchronization remain unverified. |
 | 7 | Cancellation penalties | Matches the chosen policy: a 1-hour block at 3 cancellations in 24 hours, plus a durable admin review flag at 5 cancellations in 7 days. |
 | 8 | Actual-route fare adjustment | Driver GPS samples are accumulated while a trip is started. Django recalculates before completion; passengers accept/reject material changes before payment. Accepted changes update trip fare and driver net/commission totals. If usable GPS samples are missing, the booked fare remains. |
 | 9 | Driver earnings dashboard | Enhanced Django earnings endpoint is connected to the driver earnings screen. |
@@ -24,7 +24,7 @@ Production Firebase and real-device workflows remain unverified.
 | 12 | Scheduled rides | Passenger can choose a future pickup time; approved online drivers within 10 km receive a non-actionable heads-up 15–30 minutes ahead, and trips become available within 15 minutes of pickup. |
 | 13 | Favorite locations | Passenger can save, select, and delete favorite destinations using Django APIs. |
 | 14 | Driver demand heat map | Admin heat-map page and Django demand endpoint exist. |
-| 15 | Amharic UI | English/Amharic resources and persisted language selection are available in both mobile apps. Passenger booking, destination search, history, favorites, referrals, emergency/tariff drawer, and about/profile screens are localized. Driver dashboard, earnings, trip history, settings/profile, help, trip chat, delivery handover, maintenance, registration, and profile-update flows are localized. Other older mobile screens still need a full hard-coded-text audit, so app-wide translation remains incomplete. |
+| 15 | Amharic UI | English/Amharic resources and persisted language selection are available in both mobile apps. Passenger and driver registration, OTP, blocked-account, profile setup, booking, destination search, history, favorites, referrals, emergency/tariff, sign-out, map, live-trip, payment, and chat screens are localized. Driver dashboard, earnings, trip history, settings/profile, help, delivery handover, maintenance, registration, profile-update, and legacy email-auth screens are localized. Default location fallbacks and retry actions are localized. Remaining non-Amharic provider/attribution labels and locale-neutral technical/currency names remain appropriate; a final hard-coded-text audit is still needed. |
 | 16 | In-app chat | Passenger and driver screens use Django polling and quick replies. Chat history is deleted on trip completion; new messages are blocked afterward. Server push alerts the other trip participant and opens chat when tapped; live delivery remains unverified. |
 | 17 | Referrals | Referral rewards are credited to both users' wallet balances and ledger; credits automatically reduce future fares, with cancellation refunds and unused-credit reconciliation after fare adjustment. |
 | 18 | Trip protection | Disabled pending insurer approval. Django now rejects API requests that opt in, so no unapproved protection fee is charged. |
@@ -48,9 +48,12 @@ Production Firebase and real-device workflows remain unverified.
 - Passenger and driver language preference persistence tests pass; their new
   settings sources and focused tests analyze without issues.
 - Django rejects `insurance_opted=true` until coverage is approved; the scheduled-trip regression test verifies the opt-in is rejected.
-- Local checks/builds were not run after the latest payment-dialog and localization edits, per the user's low-RAM constraint. Use a CI branch/PR build to validate those final edits before merging or releasing.
-- The latest localization additions across passenger booking/search/history/favorites/referrals/navigation and driver dashboard/earnings/settings/help/trip/delivery/maintenance flows have not been built or analyzed locally; the user requested GitHub CI validation instead.
-- A source-only consistency check for driver localization passed: 190 matching English/Amharic keys, every key declared and implemented, no unresolved `strings.*` getters, and no localized getters inside `const Text` widgets. Registration and profile-update source changes have not been compiled or analyzed.
+- No local emulator, build, test, or analyzer has been run since the user's low-RAM instruction. The recent Firebase rules, stale-location filtering, and localization changes are source-reviewed only and still need CI/device verification before release.
+- A prior source-only consistency check for driver localization passed with matching English/Amharic keys, every key declared and implemented, no unresolved `strings.*` getters, and no localized getters inside `const Text` widgets. Later source additions have not been run through a build or analyzer.
+- The OTP screens in both mobile apps now obtain `AppLocalizations` inside `verifyOTP` as well as `build`, avoiding the known callback-scope compile issue. This fix has not been compiled locally.
+- The replacement Firebase Admin credential now initializes successfully in the live Render startup logs. Live FCM delivery to a physical or test device remains unverified.
+- Source audit completed for active user-facing literals: intentional locale-neutral names/codes and language-option labels remain; active mixed-language map tooltips and the Passenger "Or" separator are localized.
+- Passenger and Driver English/Amharic ARB key sets match exactly: 205 Passenger keys and 230 Driver keys. This is a key-consistency check, not a local Dart build/analyzer result.
 - GitHub Actions APK-release workflow run
   [#78](https://github.com/temesgenzelalem/smart_meter_taxi_debremarkos_city-/actions/runs/51838813888)
   completed successfully for the earlier commit above. It does not validate
@@ -58,14 +61,13 @@ Production Firebase and real-device workflows remain unverified.
 
 ## Remaining release blockers
 
-- Audit and finish app-wide Amharic translation beyond the driver registration/profile-update flows and previously localized screens.
-- Integrate a digital payment provider after official merchant API access/docs are available; no provider credentials or documentation were supplied.
+- Source implementation phase: complete under the documented scope. No TODO/FIXME/UnimplementedError markers were found in app/backend Dart/Python source; remaining work is post-push verification and external approvals/credentials.
+- Keep Telebirr/CBE provider settlement deferred until the user obtains official merchant API access and asks to resume integration. Current selections and manual confirmation remain, but the app does not verify external transfers.
 - Decide and approve insurance provider/coverage terms before exposing a
   protection fee as insurance (user chose to keep this disabled meanwhile).
 - Provide Firebase credentials securely in the deployment environment and
   verify live FCM delivery; never commit the service-account JSON file.
-- Run Firebase Rules Emulator tests in GitHub Actions; the successful APK
-  workflow run did not include the Rules Emulator job or current local changes.
+- Run the Firebase Rules Emulator job in GitHub Actions when the user approves remote CI; do not run it on the user's PC. No production rule deployment has been done.
 - Perform real-phone walkthroughs after obtaining CI APK artifacts.
 - Revoke and rotate the Firebase service-account key that was previously embedded in passenger-app source; deleting the file does not remove it from existing Git history.
 - Review the full uncommitted file list and stage only the intended Bajaj project files. Do not push an unreviewed blanket stage.

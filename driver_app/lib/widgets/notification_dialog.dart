@@ -88,7 +88,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
         return "$rawAddress (${match.landmark.nameAm})";
       }
     }
-    return rawAddress ?? "Debre Markos";
+    return rawAddress ?? AppLocalizations.of(context)!.defaultLocationName;
   }
 
   @override

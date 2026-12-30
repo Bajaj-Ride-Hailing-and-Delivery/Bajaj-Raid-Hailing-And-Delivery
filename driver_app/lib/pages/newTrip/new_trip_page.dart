@@ -140,7 +140,6 @@ class _NewTripPageState extends State<NewTripPage> {
   bool directionRequested = false;
   String statusOfTrip = "accepted";
   String durationText = "";
-  String buttonTitleText = "ARRIVED";
   Color buttonColor = Colors.indigoAccent;
   bool _isSubmittingTripAction = false;
   double _actualDistanceMeters = 0;
@@ -161,7 +160,7 @@ class _NewTripPageState extends State<NewTripPage> {
         return "$rawAddress (${match.landmark.nameAm})";
       }
     }
-    return rawAddress ?? "Debre Markos";
+    return rawAddress ?? AppLocalizations.of(context)!.defaultLocationName;
   }
 
   String distanceText = "";
@@ -382,6 +381,7 @@ class _NewTripPageState extends State<NewTripPage> {
   }
 
   getLiveLocationUpdatesOfDriver() {
+    final strings = AppLocalizations.of(context)!;
     positionStreamNewTripPage = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
@@ -402,7 +402,7 @@ class _NewTripPageState extends State<NewTripPage> {
         rotation: positionDriver.heading,
         flat: true,
         anchor: const Offset(0.5, 0.5),
-        infoWindow: const InfoWindow(title: "My Location"),
+        infoWindow: InfoWindow(title: strings.myLocation),
       );
 
       setState(() {
@@ -493,6 +493,7 @@ class _NewTripPageState extends State<NewTripPage> {
   }
 
   Future<void> _submitActualFare() async {
+    final strings = AppLocalizations.of(context)!;
     final tripId = widget.newTripDetailsInfo?.tripID;
     final startedAt = _tripStartedAt;
     final actualDistanceKm = _actualDistanceMeters / 1000;
@@ -502,10 +503,8 @@ class _NewTripPageState extends State<NewTripPage> {
     if (tripId == null || actualDistanceKm <= 0 || actualDurationMinutes <= 0) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'GPS measurements were unavailable; the booked fare will remain unchanged.',
-            ),
+          SnackBar(
+            content: Text(strings.gpsMeasurementUnavailable),
           ),
         );
       }
@@ -519,15 +518,15 @@ class _NewTripPageState extends State<NewTripPage> {
     );
     if (response['statusCode'] == 200) return;
 
-    final data = response['data'];
-    final error = data is Map
-        ? data['error']?.toString() ?? 'Fare recalculation failed.'
-        : 'Fare recalculation failed.';
+    debugPrint(
+      'Fare recalculation failed for trip $tripId: ${response['data']}',
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-              '$error The booked fare will be used unless the server has already stored a proposal.'),
+            '${strings.fareRecalculationFailed} ${strings.bookedFareFallback}',
+          ),
         ),
       );
     }
@@ -1051,10 +1050,8 @@ class _NewTripPageState extends State<NewTripPage> {
                                   setState(() {
                                     statusOfTrip = nextStatus;
                                     if (nextStatus == 'arrived') {
-                                      buttonTitleText = 'START TRIP';
                                       buttonColor = Colors.green;
                                     } else {
-                                      buttonTitleText = 'END TRIP';
                                       buttonColor = Colors.amber;
                                       _tripStartedAt = DateTime.now();
                                       _actualDistanceMeters = 0;
@@ -1077,7 +1074,12 @@ class _NewTripPageState extends State<NewTripPage> {
                           style: ElevatedButton.styleFrom(
                               backgroundColor: buttonColor),
                           child: Text(
-                            buttonTitleText,
+                            switch (statusOfTrip) {
+                              'accepted' => strings.arrived,
+                              'arrived' => strings.startTrip,
+                              'started' => strings.endTrip,
+                              _ => strings.arrived,
+                            },
                             style: const TextStyle(color: Colors.white),
                           ),
                         ),

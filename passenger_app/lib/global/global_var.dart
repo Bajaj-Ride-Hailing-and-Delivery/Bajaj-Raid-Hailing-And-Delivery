@@ -6,10 +6,11 @@ String userPhone = "";
 String userEmail = "";
 String userID = FirebaseAuth.instance.currentUser?.uid ?? "";
 
-const String googleMapKey = "AIzaSyB7UW1OFTk389xCJprAmT_GzpBSMVCNu0U";
+const String googleMapKey = String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 
 // Django REST API base URL
-const String djangoApiBaseUrl = "https://bajaj-raid-hailing-and-delivery.onrender.com/api";
+const String djangoApiBaseUrl =
+    "https://bajaj-raid-hailing-and-delivery.onrender.com/api";
 
 // Debre Markos City Center (Piassa / Belay Zeleke statue)
 const CameraPosition googlePlexInitialPosition = CameraPosition(

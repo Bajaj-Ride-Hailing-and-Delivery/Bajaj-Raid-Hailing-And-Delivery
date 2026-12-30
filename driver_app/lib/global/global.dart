@@ -6,7 +6,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 String userName = '';
 String userEmail = '';
-const String googleMapKey = "AIzaSyB7UW1OFTk389xCJprAmT_GzpBSMVCNu0U";
+const String googleMapKey = String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 // Debre Markos City Center (Menelik Square / Belay Zeleke Statue)
 const CameraPosition googlePlexInitialPosition = CameraPosition(
   target: LatLng(10.3357, 37.7285),
@@ -15,7 +15,6 @@ const CameraPosition googlePlexInitialPosition = CameraPosition(
 
 StreamSubscription<Position>? positionStreamHomePage;
 StreamSubscription<Position>? positionStreamNewTripPage;
-
 
 int driverTripRequestTimeout = 40;
 

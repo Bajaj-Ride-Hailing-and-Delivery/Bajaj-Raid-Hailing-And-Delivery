@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'registration_form_theme.dart';
 
 class CNICScreen extends StatefulWidget {
   const CNICScreen({super.key});
@@ -31,105 +32,109 @@ class _CNICScreenState extends State<CNICScreen> {
               },
               child: Text(
                 strings.closeAction,
-                style: const TextStyle(color: Colors.black),
+                style: const TextStyle(color: Color(0xFFFFB300)),
               ),
             ),
           ],
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SingleChildScrollView(
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Kebele ID Front Side Upload
-                  _buildImagePickerFront(
-                      context,
-                      strings.kebeleIdFront,
-                      registrationProvider.cnincFrontImage,
-                      () => registrationProvider.pickAndCropCnincImage(true)),
-                  const SizedBox(height: 16),
+          child: Theme(
+            data: registrationFormTheme(context),
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Kebele ID Front Side Upload
+                    _buildImagePickerFront(
+                        context,
+                        strings.kebeleIdFront,
+                        registrationProvider.cnincFrontImage,
+                        () => registrationProvider.pickAndCropCnincImage(true)),
+                    const SizedBox(height: 16),
 
-                  // Kebele ID Back Side Upload
-                  _buildImagePickerBack(
-                      context,
-                      strings.kebeleIdBack,
-                      registrationProvider.cnincBackImage,
-                      () => registrationProvider.pickAndCropCnincImage(false)),
-                  const SizedBox(height: 16),
+                    // Kebele ID Back Side Upload
+                    _buildImagePickerBack(
+                        context,
+                        strings.kebeleIdBack,
+                        registrationProvider.cnincBackImage,
+                        () =>
+                            registrationProvider.pickAndCropCnincImage(false)),
+                    const SizedBox(height: 16),
 
-                  // CNIC Number TextField
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.black12),
-                      borderRadius: BorderRadius.circular(15),
-                      color: Colors.white,
-                      boxShadow: const [
-                        BoxShadow(
-                            color: Colors.black12,
-                            offset: Offset(0, 2),
-                            blurRadius: 6.0),
-                      ],
+                    // CNIC Number TextField
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.black12),
+                        borderRadius: BorderRadius.circular(15),
+                        color: Colors.white,
+                        boxShadow: const [
+                          BoxShadow(
+                              color: Colors.black12,
+                              offset: Offset(0, 2),
+                              blurRadius: 6.0),
+                        ],
+                      ),
+                      child: TextFormField(
+                        controller: registrationProvider.cnicController,
+                        decoration: InputDecoration(
+                            labelText: strings.kebeleIdNumber,
+                            hintText: strings.kebeleIdExample,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(12),
+                                ),
+                                borderSide: BorderSide())),
+                        keyboardType: TextInputType.text,
+                        maxLength: 20,
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return strings.idNumberRequired;
+                          }
+                          if (value.trim().length < 4) {
+                            return strings.validIdNumber;
+                          }
+                          return null;
+                        },
+                        onChanged: (value) =>
+                            registrationProvider.checkCNICFormValidity(),
+                      ),
                     ),
-                    child: TextFormField(
-                      controller: registrationProvider.cnicController,
-                      decoration: InputDecoration(
-                          labelText: strings.kebeleIdNumber,
-                          hintText: strings.kebeleIdExample,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(12),
-                              ),
-                              borderSide: BorderSide())),
-                      keyboardType: TextInputType.text,
-                      maxLength: 20,
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return strings.idNumberRequired;
-                        }
-                        if (value.trim().length < 4) {
-                          return strings.validIdNumber;
-                        }
-                        return null;
-                      },
-                      onChanged: (value) =>
-                          registrationProvider.checkCNICFormValidity(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 16),
 
-                  // Submit button
-                  SizedBox(
-                    width: MediaQuery.of(context).size.width * 0.9,
-                    height: MediaQuery.of(context).size.height * 0.09,
-                    child: ElevatedButton(
-                      onPressed: registrationProvider.isFormValidCninc
-                          ? () async {
-                              if (_formKey.currentState?.validate() == true) {
-                                try {
-                                  //await registrationProvider.saveUserData();
-                                  Navigator.pop(context, true);
-                                } catch (e) {
-                                  print("Error while saving data: $e");
-                                } finally {}
+                    // Submit button
+                    SizedBox(
+                      width: MediaQuery.of(context).size.width * 0.9,
+                      height: MediaQuery.of(context).size.height * 0.09,
+                      child: ElevatedButton(
+                        onPressed: registrationProvider.isFormValidCninc
+                            ? () async {
+                                if (_formKey.currentState?.validate() == true) {
+                                  try {
+                                    //await registrationProvider.saveUserData();
+                                    Navigator.pop(context, true);
+                                  } catch (e) {
+                                    print("Error while saving data: $e");
+                                  } finally {}
+                                }
                               }
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: registrationProvider.isFormValidCninc
-                            ? Colors.green
-                            : Colors.grey,
-                      ),
-                      child: Text(
-                        strings.done,
-                        style: const TextStyle(color: Colors.white),
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: registrationProvider.isFormValidCninc
+                              ? Colors.green
+                              : Colors.grey,
+                        ),
+                        child: Text(
+                          strings.done,
+                          style: const TextStyle(color: Colors.white),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

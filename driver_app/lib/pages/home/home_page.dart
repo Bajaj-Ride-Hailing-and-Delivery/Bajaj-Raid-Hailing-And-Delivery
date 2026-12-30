@@ -75,7 +75,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   Color colorToShow = Colors.green;
-  String titleToShow = "GO ONLINE NOW";
   bool isDriverAvailable = false;
   MapThemeMethods themeMethods = MapThemeMethods();
   Set<Marker> markersSet = <Marker>{};
@@ -110,6 +109,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _updateDriverLocationMarker(LatLng latLng, double heading) {
+    final strings = AppLocalizations.of(context)!;
     Marker driverMarker = Marker(
       markerId: const MarkerId("driverCarMarker"),
       position: latLng,
@@ -119,10 +119,9 @@ class _HomePageState extends State<HomePage> {
       icon: driverCarIcon ??
           BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
       infoWindow: InfoWindow(
-        title: "የእኔ ታክሲ / My Taxi",
-        snippet: isDriverAvailable
-            ? "Online • ዝግጁ (Debre Markos)"
-            : "Offline • አልበራም (Debre Markos)",
+        title: strings.myTaxi,
+        snippet:
+            isDriverAvailable ? strings.onlineStatus : strings.offlineStatus,
       ),
     );
 
@@ -206,7 +205,6 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       isDriverAvailable = false;
       colorToShow = Colors.green;
-      titleToShow = "GO ONLINE NOW";
     });
     try {
       SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -643,8 +641,6 @@ class _HomePageState extends State<HomePage> {
 
                                                 setState(() {
                                                   colorToShow = Colors.pink;
-                                                  titleToShow =
-                                                      "GO OFFLINE NOW";
                                                   isDriverAvailable = true;
                                                 });
                                                 _saveDriverStatus(true);
@@ -657,17 +653,15 @@ class _HomePageState extends State<HomePage> {
 
                                                 setState(() {
                                                   colorToShow = Colors.green;
-                                                  titleToShow = "GO ONLINE NOW";
                                                   isDriverAvailable = false;
                                                 });
                                                 _saveDriverStatus(false);
                                               }
                                             },
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor: (titleToShow ==
-                                                      "GO ONLINE NOW")
-                                                  ? Colors.green
-                                                  : Colors.pink,
+                                              backgroundColor: isDriverAvailable
+                                                  ? Colors.pink
+                                                  : Colors.green,
                                             ),
                                             child: Text(
                                               strings.confirm,

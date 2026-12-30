@@ -137,6 +137,14 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get offlineStatus => 'ታክሲው ከመስመር ውጭ ነው';
   @override
+  String get myTaxi => 'የእኔ ታክሲ';
+  @override
+  String get arrived => 'ደርሻለሁ';
+  @override
+  String get startTrip => 'ጉዞ ጀምር';
+  @override
+  String get endTrip => 'ጉዞ ጨርስ';
+  @override
   String get recenterGps => 'የጂፒኤስ አካባቢን እንደገና አሳይ';
   @override
   String get homeTab => 'መነሻ';
@@ -428,4 +436,82 @@ class AppLocalizationsAm extends AppLocalizations {
   String get dataUpdated => 'መረጃዎ ተዘምኗል።';
   @override
   String get updateAction => 'አዘምን';
+  @override
+  String get myLocation => 'የእኔ አካባቢ';
+  @override
+  String get gpsMeasurementUnavailable =>
+      'የጂፒኤስ መለኪያዎች አልተገኙም፤ የተያዘው ክፍያ አይቀየርም።';
+  @override
+  String get fareRecalculationFailed => 'ክፍያውን እንደገና ማስላት አልተቻለም።';
+  @override
+  String get bookedFareFallback =>
+      'አገልጋዩ ሃሳብ ካስቀመጠ በስተቀር የተያዘው ክፍያ ይተገበራል።';
+  @override
+  String get blockedAccountMessage =>
+      'በአስተዳዳሪው መለያዎ ታግዷል።\nለተጨማሪ መረጃ gulzarsoft@gmail.com ያነጋግሩ።';
+  @override
+  String get okAction => 'እሺ';
+  @override
+  String get verificationTitle => 'ማረጋገጫ';
+  @override
+  String get enterOtpCode => 'ወደ ስልክዎ የተላከውን የኦቲፒ ኮድ ያስገቡ';
+  @override
+  String get didNotReceiveCode => 'ምንም ኮድ አልደረሰዎትም?';
+  @override
+  String get resendCode => 'እንደገና ላክ';
+  @override
+  String get fillMissingInfo => 'የተቀረውን መረጃ ይሙሉ!';
+  @override
+  String get continueWithGoogle => 'በGoogle ይቀጥሉ';
+  @override
+  String get continueWithApple => 'በApple ይቀጥሉ';
+  @override
+  String get messagingConsent =>
+      'ከዚህ በኋላ በደብረ ማርቆስ ስማርት ሜትር ታክሲ የሚላኩ ስልክ፣ ዋትስአፕ ወይም ኤስኤምኤስ መልእክቶች ለመቀበል ፈቃድ ይሰጣሉ።';
+  @override
+  String get enterMobileNumber => 'የሞባይል ስልክ ቁጥርዎን ያስገቡ';
+  @override
+  String get continueAction => 'ቀጥል';
+  @override
+  String get passwordField => 'የይለፍ ቃል';
+  @override
+  String get vehicleModelField => 'የተሽከርካሪ ሞዴል';
+  @override
+  String get vehicleColorField => 'የተሽከርካሪ ቀለም';
+  @override
+  String get vehicleNumberField => 'የተሽከርካሪ ሰሌዳ ቁጥር';
+  @override
+  String get chooseImage => 'ምስል ይምረጡ';
+  @override
+  String get signUpAction => 'ይመዝገቡ';
+  @override
+  String get loginAction => 'ይግቡ';
+  @override
+  String get loginAsDriver => 'እንደ ሹፌር ይግቡ';
+  @override
+  String get registerPrompt => 'መለያ የለዎትም? እዚህ ይመዝገቡ';
+  @override
+  String get alreadyHaveAccountLogin => 'መለያ አለዎት? እዚህ ይግቡ';
+  @override
+  String get chooseImageFirst => 'እባክዎ መጀመሪያ ምስል ይምረጡ።';
+  @override
+  String get nameMinimumLength => 'ስሙ ቢያንስ 4 ቁምፊዎች መሆን አለበት።';
+  @override
+  String get phoneMinimumLength => 'ስልክ ቁጥሩ ቢያንስ 8 ቁምፊዎች መሆን አለበት።';
+  @override
+  String get passwordMinimumLength => 'የይለፍ ቃሉ ቢያንስ 6 ቁምፊዎች መሆን አለበት።';
+  @override
+  String get vehicleModelRequired => 'የተሽከርካሪ ሞዴሉን ያስገቡ።';
+  @override
+  String get vehicleColorRequired => 'የተሽከርካሪውን ቀለም ያስገቡ።';
+  @override
+  String get vehicleNumberRequired => 'የተሽከርካሪውን ሰሌዳ ቁጥር ያስገቡ።';
+  @override
+  String get allowingLogin => 'በመግባት ላይ...';
+  @override
+  String get registeringAccount => 'መለያዎን በመፍጠር ላይ...';
+  @override
+  String get driverRecordMissing => 'የሹፌሩ መዝገብ አልተገኘም።';
+  @override
+  String get defaultLocationName => 'ደብረ ማርቆስ';
 }

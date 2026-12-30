@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 import '../../../l10n/app_localizations.dart';
+import '../registration_form_theme.dart';
 
 class DriverCarImageScreeen extends StatefulWidget {
   const DriverCarImageScreeen({super.key});
@@ -28,54 +29,58 @@ class _DriverCarImageScreeenState extends State<DriverCarImageScreeen> {
               },
               child: Text(
                 strings.closeAction,
-                style: const TextStyle(color: Colors.black),
+                style: const TextStyle(color: Color(0xFFFFB300)),
               ),
             ),
           ],
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // CNIC Front Side Upload
-                _buildImagePicker(
-                  context,
-                  strings.vehiclePictureInstructions,
-                  registrationProvider.vehicleImage,
-                  registrationProvider.pickVehicleImageFromCamera,
-                  // Pick image when button is pressed
-                ),
-                const SizedBox(height: 16),
+          child: Theme(
+            data: registrationFormTheme(context),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // CNIC Front Side Upload
+                  _buildImagePicker(
+                    context,
+                    strings.vehiclePictureInstructions,
+                    registrationProvider.vehicleImage,
+                    registrationProvider.pickVehicleImageFromCamera,
+                    // Pick image when button is pressed
+                  ),
+                  const SizedBox(height: 16),
 
-                // Submit button
-                SizedBox(
-                  width: MediaQuery.of(context).size.width * 0.9,
-                  height: MediaQuery.of(context).size.height * 0.09,
-                  child: ElevatedButton(
-                    onPressed: registrationProvider.isVehiclePhotoAdded
-                        ? () async {
-                            try {
-                              //await registrationProvider.saveUserData();
-                              Navigator.pop(context, true);
-                            } catch (e) {
-                              print("Error while saving data: $e");
-                            } finally {}
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: registrationProvider.isVehiclePhotoAdded
-                          ? Colors.green
-                          : Colors.grey,
-                    ),
-                    child: Text(
-                      strings.done,
-                      style: const TextStyle(color: Colors.white),
+                  // Submit button
+                  SizedBox(
+                    width: MediaQuery.of(context).size.width * 0.9,
+                    height: MediaQuery.of(context).size.height * 0.09,
+                    child: ElevatedButton(
+                      onPressed: registrationProvider.isVehiclePhotoAdded
+                          ? () async {
+                              try {
+                                //await registrationProvider.saveUserData();
+                                Navigator.pop(context, true);
+                              } catch (e) {
+                                print("Error while saving data: $e");
+                              } finally {}
+                            }
+                          : null,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor:
+                            registrationProvider.isVehiclePhotoAdded
+                                ? Colors.green
+                                : Colors.grey,
+                      ),
+                      child: Text(
+                        strings.done,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

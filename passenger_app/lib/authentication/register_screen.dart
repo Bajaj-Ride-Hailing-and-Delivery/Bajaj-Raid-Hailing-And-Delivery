@@ -6,6 +6,7 @@ import 'package:passenger_app/authentication/user_information_screen.dart';
 import 'package:passenger_app/methods/common_methods.dart';
 import 'package:passenger_app/pages/blocked_screen.dart';
 import 'package:passenger_app/pages/home_page.dart';
+import 'package:passenger_app/l10n/app_localizations.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -40,6 +41,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     final authProvider = Provider.of<AuthenticationProvider>(context);
     return SafeArea(
       child: Scaffold(
@@ -49,8 +51,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  "Enter Your Mobile Number",
+                Text(
+                  strings.enterMobileNumber,
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
@@ -132,7 +134,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     child: authProvider.isLoading
                         ? const CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white)
-                        : const Text("Continue",
+                        : Text(strings.continueAction,
                             style:
                                 TextStyle(color: Colors.white, fontSize: 14)),
                   ),
@@ -146,7 +148,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             indent: 0, color: Colors.grey.shade400)),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: Text("Or",
+                      child: Text(strings.orSeparator,
                           style: TextStyle(color: Colors.grey.shade400)),
                     ),
                     Expanded(
@@ -210,13 +212,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   Colors.black),
                             ),
                           )
-                        : const Row(
+                        : Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(Icons.airplanemode_active,
                                   color: Colors.black),
                               SizedBox(width: 5),
-                              Text("Continue with Google",
+                              Text(strings.continueWithGoogle,
                                   style: TextStyle(
                                       color: Colors.black, fontSize: 14)),
                             ],
@@ -230,7 +232,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: ElevatedButton.icon(
                     onPressed: () {
                       commonMethods.displaySnackBar(
-                        "Apple Sign-In is only available on iOS devices.",
+                        strings.appleSignInUnavailable,
                         context,
                       );
                     },
@@ -239,14 +241,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(5)),
                     ),
-                    label: const Text("Continue with Apple",
+                    label: Text(strings.continueWithApple,
                         style: TextStyle(color: Colors.black, fontSize: 14)),
                     icon: const Icon(Icons.apple, color: Colors.black),
                   ),
                 ),
                 const SizedBox(height: 15),
-                const Text(
-                  "By proceeding, you consent to get calls, WhatsApp or SMS messages, including by automated means, from Debre Markos Smart Meter Taxi to the number provided.",
+                Text(
+                  strings.messagingConsent,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.grey),
                 ),

@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:driver_app/pages/dashboard.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
 import '../methods/common_method.dart';
 import '../widgets/loading_dialog.dart';
 import 'signup_screen.dart';
@@ -31,14 +32,14 @@ class _LoginScreenState extends State<LoginScreen>
 
   signInFormValidation()
   {
-
+    final strings = AppLocalizations.of(context)!;
     if(!emailTextEditingController.text.contains("@"))
     {
-      cMethods.displaySnackBar("please write valid email.", context);
+      cMethods.displaySnackBar(strings.validEmailRequired, context);
     }
-    else if(passwordTextEditingController.text.trim().length < 5)
+    else if(passwordTextEditingController.text.trim().length < 6)
     {
-      cMethods.displaySnackBar("your password must be atleast 6 or more characters.", context);
+      cMethods.displaySnackBar(strings.passwordMinimumLength, context);
     }
     else
     {
@@ -48,10 +49,12 @@ class _LoginScreenState extends State<LoginScreen>
 
   signInUser() async
   {
+    final strings = AppLocalizations.of(context)!;
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (BuildContext context) => const LoadingDialog(messageText: "Allowing you to Login..."),
+      builder: (BuildContext context) =>
+          LoadingDialog(messageText: strings.allowingLogin),
     );
 
     final User? userFirebase = (
@@ -83,13 +86,13 @@ class _LoginScreenState extends State<LoginScreen>
           else
           {
             FirebaseAuth.instance.signOut();
-            cMethods.displaySnackBar("you are blocked. Contact admin: alizeb875@gmail.com", context);
+            cMethods.displaySnackBar(strings.blockedAccountMessage, context);
           }
         }
         else
         {
           FirebaseAuth.instance.signOut();
-          cMethods.displaySnackBar("your record do not exists as a Driver.", context);
+          cMethods.displaySnackBar(strings.driverRecordMissing, context);
         }
       });
     }
@@ -97,6 +100,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     return Scaffold(
       body: SingleChildScrollView(
         child: Padding(
@@ -117,8 +121,8 @@ class _LoginScreenState extends State<LoginScreen>
                 height: 30,
               ),
 
-              const Text(
-                "Login as a Driver",
+              Text(
+                strings.loginAsDriver,
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.bold,
@@ -134,9 +138,9 @@ class _LoginScreenState extends State<LoginScreen>
                     TextField(
                       controller: emailTextEditingController,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: "Your Email",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.emailField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -152,9 +156,9 @@ class _LoginScreenState extends State<LoginScreen>
                       controller: passwordTextEditingController,
                       obscureText: true,
                       keyboardType: TextInputType.text,
-                      decoration: const InputDecoration(
-                        labelText: "Your Password",
-                        labelStyle: TextStyle(
+                      decoration: InputDecoration(
+                        labelText: strings.passwordField,
+                        labelStyle: const TextStyle(
                           fontSize: 14,
                         ),
                       ),
@@ -175,9 +179,7 @@ class _LoginScreenState extends State<LoginScreen>
                           backgroundColor: Colors.purple,
                           padding: const EdgeInsets.symmetric(horizontal: 80, vertical: 10)
                       ),
-                      child: const Text(
-                          "Login"
-                      ),
+                      child: Text(strings.loginAction),
                     ),
 
                   ],
@@ -192,8 +194,8 @@ class _LoginScreenState extends State<LoginScreen>
                 {
                   Navigator.push(context, MaterialPageRoute(builder: (c)=> const SignUpScreen()));
                 },
-                child: const Text(
-                  "Don\'t have an Account? Register Here",
+                child: Text(
+                  strings.registerPrompt,
                   style: TextStyle(
                     color: Colors.grey,
                   ),

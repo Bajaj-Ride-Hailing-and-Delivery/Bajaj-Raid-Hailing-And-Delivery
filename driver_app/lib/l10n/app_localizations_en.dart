@@ -139,6 +139,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get offlineStatus => 'Taxi offline';
   @override
+  String get myTaxi => 'My taxi';
+  @override
+  String get arrived => 'ARRIVED';
+  @override
+  String get startTrip => 'START TRIP';
+  @override
+  String get endTrip => 'END TRIP';
+  @override
   String get recenterGps => 'Re-center GPS';
   @override
   String get homeTab => 'Home';
@@ -434,4 +442,82 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dataUpdated => 'Your information was updated.';
   @override
   String get updateAction => 'Update';
+  @override
+  String get myLocation => 'My location';
+  @override
+  String get gpsMeasurementUnavailable =>
+      'GPS measurements were unavailable; the booked fare will remain unchanged.';
+  @override
+  String get fareRecalculationFailed => 'Fare recalculation failed.';
+  @override
+  String get bookedFareFallback =>
+      'The booked fare will be used unless the server has already stored a proposal.';
+  @override
+  String get blockedAccountMessage =>
+      'You are currently blocked by the administrator.\nPlease contact gulzarsoft@gmail.com for more information.';
+  @override
+  String get okAction => 'OK';
+  @override
+  String get verificationTitle => 'Verification';
+  @override
+  String get enterOtpCode => 'Enter the OTP code sent to your phone number';
+  @override
+  String get didNotReceiveCode => "Didn't receive any code?";
+  @override
+  String get resendCode => 'Resend';
+  @override
+  String get fillMissingInfo => 'Fill your missing information!';
+  @override
+  String get continueWithGoogle => 'Continue with Google';
+  @override
+  String get continueWithApple => 'Continue with Apple';
+  @override
+  String get messagingConsent =>
+      'By proceeding, you consent to receive calls, WhatsApp or SMS messages, including automated messages, from Debre Markos Smart Meter Taxi.';
+  @override
+  String get enterMobileNumber => 'Enter your mobile number';
+  @override
+  String get continueAction => 'Continue';
+  @override
+  String get passwordField => 'Password';
+  @override
+  String get vehicleModelField => 'Vehicle model';
+  @override
+  String get vehicleColorField => 'Vehicle color';
+  @override
+  String get vehicleNumberField => 'Vehicle plate number';
+  @override
+  String get chooseImage => 'Choose image';
+  @override
+  String get signUpAction => 'Sign up';
+  @override
+  String get loginAction => 'Log in';
+  @override
+  String get loginAsDriver => 'Log in as a driver';
+  @override
+  String get registerPrompt => "Don't have an account? Register here";
+  @override
+  String get alreadyHaveAccountLogin => 'Already have an account? Log in here';
+  @override
+  String get chooseImageFirst => 'Please choose an image first.';
+  @override
+  String get nameMinimumLength => 'Name must be at least 4 characters.';
+  @override
+  String get phoneMinimumLength => 'Phone number must be at least 8 characters.';
+  @override
+  String get passwordMinimumLength => 'Password must be at least 6 characters.';
+  @override
+  String get vehicleModelRequired => 'Enter your vehicle model.';
+  @override
+  String get vehicleColorRequired => 'Enter your vehicle color.';
+  @override
+  String get vehicleNumberRequired => 'Enter your vehicle plate number.';
+  @override
+  String get allowingLogin => 'Signing in...';
+  @override
+  String get registeringAccount => 'Creating your account...';
+  @override
+  String get driverRecordMissing => 'Driver record was not found.';
+  @override
+  String get defaultLocationName => 'Debre Markos';
 }

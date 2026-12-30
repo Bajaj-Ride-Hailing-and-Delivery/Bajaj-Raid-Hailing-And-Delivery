@@ -263,6 +263,10 @@ abstract class AppLocalizations {
   String get couldNotUpdateDriverStatus;
   String get onlineStatus;
   String get offlineStatus;
+  String get myTaxi;
+  String get arrived;
+  String get startTrip;
+  String get endTrip;
   String get recenterGps;
   String get homeTab;
   String get tripsTab;
@@ -402,6 +406,43 @@ abstract class AppLocalizations {
   String get vehicleCertificateBack;
   String get dataUpdated;
   String get updateAction;
+  String get myLocation;
+  String get gpsMeasurementUnavailable;
+  String get fareRecalculationFailed;
+  String get bookedFareFallback;
+  String get blockedAccountMessage;
+  String get okAction;
+  String get verificationTitle;
+  String get enterOtpCode;
+  String get didNotReceiveCode;
+  String get resendCode;
+  String get fillMissingInfo;
+  String get continueWithGoogle;
+  String get continueWithApple;
+  String get messagingConsent;
+  String get enterMobileNumber;
+  String get continueAction;
+  String get passwordField;
+  String get vehicleModelField;
+  String get vehicleColorField;
+  String get vehicleNumberField;
+  String get chooseImage;
+  String get signUpAction;
+  String get loginAction;
+  String get loginAsDriver;
+  String get registerPrompt;
+  String get alreadyHaveAccountLogin;
+  String get chooseImageFirst;
+  String get nameMinimumLength;
+  String get phoneMinimumLength;
+  String get passwordMinimumLength;
+  String get vehicleModelRequired;
+  String get vehicleColorRequired;
+  String get vehicleNumberRequired;
+  String get allowingLogin;
+  String get registeringAccount;
+  String get driverRecordMissing;
+  String get defaultLocationName;
 }
 
 class _AppLocalizationsDelegate

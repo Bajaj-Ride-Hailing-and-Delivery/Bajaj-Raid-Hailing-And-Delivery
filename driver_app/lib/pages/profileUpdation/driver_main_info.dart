@@ -16,7 +16,6 @@ class DriverMainInfo extends StatefulWidget {
 class _DriverMainInfoState extends State<DriverMainInfo> {
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
     Future.delayed(Duration.zero, () {
       _fetchUserData();

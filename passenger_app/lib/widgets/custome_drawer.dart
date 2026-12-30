@@ -48,6 +48,7 @@ class CustomDrawer extends StatelessWidget {
       context: context,
       builder: (BuildContext ctx) {
         return AlertDialog(
+          backgroundColor: Colors.white,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
@@ -169,7 +170,11 @@ class CustomDrawer extends StatelessWidget {
               Expanded(
                 child: Text(
                   strings.bajajTariffs,
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                  style: const TextStyle(
+                    color: Colors.black87,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                  ),
                 ),
               ),
             ],
@@ -188,7 +193,11 @@ class CustomDrawer extends StatelessWidget {
                   SizedBox(width: 8),
                   Text(
                     strings.acceptedPaymentMethods,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.black87,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
@@ -197,7 +206,10 @@ class CustomDrawer extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text(strings.ok),
+              child: Text(
+                strings.ok,
+                style: const TextStyle(color: Color(0xFF8A5A00)),
+              ),
             ),
           ],
         );
@@ -260,8 +272,7 @@ class CustomDrawer extends StatelessWidget {
 
           ListTile(
             leading: const Icon(Icons.account_box, color: Colors.black),
-            title: Text(strings.account,
-                style: TextStyle(color: Colors.black)),
+            title: Text(strings.account, style: TextStyle(color: Colors.black)),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
@@ -273,8 +284,7 @@ class CustomDrawer extends StatelessWidget {
 
           ListTile(
             leading: const Icon(Icons.history, color: Colors.black),
-            title: Text(strings.history,
-                style: TextStyle(color: Colors.black)),
+            title: Text(strings.history, style: TextStyle(color: Colors.black)),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
@@ -330,8 +340,7 @@ class CustomDrawer extends StatelessWidget {
 
           ListTile(
             leading: const Icon(Icons.info, color: Colors.black),
-            title: Text(strings.about,
-                style: TextStyle(color: Colors.black)),
+            title: Text(strings.about, style: TextStyle(color: Colors.black)),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
@@ -345,8 +354,8 @@ class CustomDrawer extends StatelessWidget {
 
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.red),
-            title: Text(strings.logout,
-                style: const TextStyle(color: Colors.red)),
+            title:
+                Text(strings.logout, style: const TextStyle(color: Colors.red)),
             onTap: () async {
               Navigator.pop(context);
               showDialog(

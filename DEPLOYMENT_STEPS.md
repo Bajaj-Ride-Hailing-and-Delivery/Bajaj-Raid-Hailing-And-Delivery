@@ -110,6 +110,27 @@ Both apps currently use
 `https://bajaj-raid-hailing-and-delivery.onrender.com/api`. Change this only if
 the backend hostname actually changes.
 
+### Configure Google Maps APIs
+
+The Android builds read `GOOGLE_MAPS_API_KEY` from the GitHub Actions repository
+secret of the same name. Add a key restricted in Google Cloud to the passenger
+and driver Android application IDs and their signing certificate fingerprints;
+enable only the Maps, Places, and Directions APIs the apps use. Do not put the
+key in Dart source or commit it. The key is included in the installed APK, so
+Android application restrictions are essential.
+
+Local Android builds need the value in the environment for the manifest and as
+a Dart define for Google API calls:
+
+```bash
+GOOGLE_MAPS_API_KEY="$GOOGLE_MAPS_API_KEY" flutter build apk --release \
+  --dart-define=GOOGLE_MAPS_API_KEY="$GOOGLE_MAPS_API_KEY"
+```
+
+Without the key, local landmark search and map tile layers remain available,
+but Google Places/geocoding/directions requests are disabled. The street-map
+fallback uses OpenStreetMap tiles and does not require a Google key.
+
 ---
 
 ### 3️⃣ Test Flutter Apps (avoid local builds on low-RAM PCs)

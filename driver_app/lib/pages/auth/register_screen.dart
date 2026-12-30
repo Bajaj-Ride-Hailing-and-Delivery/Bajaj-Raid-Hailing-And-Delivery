@@ -5,6 +5,7 @@ import 'package:driver_app/methods/common_method.dart';
 import 'package:driver_app/pages/dashboard.dart';
 import 'package:driver_app/pages/driverRegistration/driver_registration.dart';
 import 'package:driver_app/widgets/blocked_screen.dart';
+import 'package:driver_app/l10n/app_localizations.dart';
 
 import '../../providers/auth_provider.dart';
 
@@ -41,6 +42,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
     final authProvider = Provider.of<AuthenticationProvider>(context);
     return SafeArea(
       child: Scaffold(
@@ -50,8 +52,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  "Enter Your Mobile Number",
+                Text(
+                  strings.enterMobileNumber,
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
@@ -148,8 +150,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             strokeWidth: 2,
                             color: Colors.white,
                           )
-                        : const Text(
-                            "Continue",
+                        : Text(
+                            strings.continueAction,
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 14,
@@ -241,7 +243,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                         } else {
                                           navigate(isSingedIn: false);
                                           commonMethods.displaySnackBar(
-                                              "Fill your missing information!",
+                                              strings.fillMissingInfo,
                                               context);
                                         }
                                       }
@@ -270,7 +272,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   AlwaysStoppedAnimation<Color>(Colors.black),
                             ),
                           )
-                        : const Row(
+                        : Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               const Icon(
@@ -278,8 +280,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 color: Colors.black,
                               ),
                               const SizedBox(width: 5),
-                              const Text(
-                                "Continue with Google",
+                              Text(
+                                strings.continueWithGoogle,
                                 style: TextStyle(
                                   color: Colors.black,
                                   fontSize: 14,
@@ -303,8 +305,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         borderRadius: BorderRadius.circular(5),
                       ),
                     ),
-                    label: const Text(
-                      "Continue with Apple",
+                    label: Text(
+                      strings.continueWithApple,
                       style: TextStyle(
                         color: Colors.black,
                         fontSize: 14,
@@ -319,8 +321,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(
                   height: 15,
                 ),
-                const Text(
-                  "By proceeding, you consent to get calls, WhatsApp or SMS messages, including by automated means, from Debre Markos Smart Meter Taxi to the number provided.",
+                Text(
+                  strings.messagingConsent,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.grey,

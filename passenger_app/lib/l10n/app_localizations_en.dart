@@ -386,4 +386,77 @@ class AppLocalizationsEn extends AppLocalizations {
   String get officeNumber => 'Office';
   @override
   String get emergencyNumber => 'Emergency';
+  @override
+  String get myLocationTitle => 'My location';
+  @override
+  String get tripRequestFailed => 'Could not create trip request.';
+  @override
+  String get recipientPinLabel => 'Recipient PIN';
+  @override
+  String get driverArriving => 'Driver is arriving';
+  @override
+  String get driverOnTheWay => 'Driver is on the way';
+  @override
+  String get driverHasArrived => 'Driver has arrived';
+  @override
+  String get tripInProgress => 'Trip in progress';
+  @override
+  String get driverIsComing => 'Driver is coming';
+  @override
+  String get dropOffLocationStatus => 'Drop-off location';
+  @override
+  String get selectDestinationPrompt => 'Please select a destination place';
+  @override
+  String get gettingDirections => 'Getting direction...';
+  @override
+  String get gettingPlaceDetails => 'Getting details...';
+  @override
+  String get cancelTripFailed => 'Unable to cancel the trip.';
+  @override
+  String get paymentConfirmationFailed => 'Payment confirmation failed.';
+  @override
+  String get defaultDestinationName => 'Debre Markos destination';
+  @override
+  String get defaultLocationName => 'Debre Markos, Ethiopia';
+  @override
+  String get chatLabel => 'Chat';
+  @override
+  String get blockedAccountMessage =>
+      'You are currently blocked by the administrator.\nPlease contact gulzarsoft@gmail.com for more information.';
+  @override
+  String get okAction => 'OK';
+  @override
+  String get verificationTitle => 'Verification';
+  @override
+  String get enterOtpCode => 'Enter the OTP code sent to your phone number';
+  @override
+  String get didNotReceiveCode => "Didn't receive any code?";
+  @override
+  String get resendCode => 'Resend';
+  @override
+  String get fillMissingInfo => 'Fill your missing information!';
+  @override
+  String get continueWithGoogle => 'Continue with Google';
+  @override
+  String get continueWithApple => 'Continue with Apple';
+  @override
+  String get messagingConsent =>
+      'By proceeding, you consent to receive calls, WhatsApp or SMS messages, including automated messages, from Debre Markos Smart Meter Taxi.';
+  @override
+  String get enterMobileNumber => 'Enter your mobile number';
+  @override
+  String get orSeparator => 'Or';
+  @override
+  String get continueAction => 'Continue';
+  @override
+  String get appleSignInUnavailable =>
+      'Apple Sign-In is only available on iOS devices.';
+  @override
+  String get profileSetup => 'Profile setup';
+  @override
+  String get enterFullName => 'Enter your full name';
+  @override
+  String get enterEmailAddress => 'Enter your email address';
+  @override
+  String get enterPhoneNumber => 'Enter your phone number';
 }

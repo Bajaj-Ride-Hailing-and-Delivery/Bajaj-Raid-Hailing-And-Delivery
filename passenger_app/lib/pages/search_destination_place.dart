@@ -213,9 +213,10 @@ class _SearchDestinationPlaceState extends State<SearchDestinationPlace> {
     String userAddress = Provider.of<AppInfoClass>(context)
             .pickUpLocation
             ?.humanReadableAddress ??
-        'Debre Markos, Ethiopia';
+        strings.defaultLocationName;
 
     if (pickUpTextEditingController.text.isEmpty ||
+        pickUpTextEditingController.text == strings.defaultLocationName ||
         pickUpTextEditingController.text == 'Debre Markos, Ethiopia') {
       pickUpTextEditingController.text = userAddress;
     }

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:driver_app/providers/registration_provider.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'registration_form_theme.dart';
 
 class DrivingLicenseScreen extends StatefulWidget {
   const DrivingLicenseScreen({super.key});
@@ -30,109 +31,114 @@ class _DrivingLicenseScreenState extends State<DrivingLicenseScreen> {
               },
               child: Text(
                 strings.closeAction,
-                style: const TextStyle(color: Colors.black),
+                style: const TextStyle(color: Color(0xFFFFB300)),
               ),
             ),
           ],
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SingleChildScrollView(
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // CNIC Front Side Upload
-                  _buildImagePickerFront(
-                      context,
-                      strings.licenseFrontLabel,
-                      registrationProvider.drivingLicenseFrontImage,
-                      () => registrationProvider
-                          .pickAndCropDrivingLicenseImage(true)),
-                  const SizedBox(height: 16),
+          child: Theme(
+            data: registrationFormTheme(context),
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // CNIC Front Side Upload
+                    _buildImagePickerFront(
+                        context,
+                        strings.licenseFrontLabel,
+                        registrationProvider.drivingLicenseFrontImage,
+                        () => registrationProvider
+                            .pickAndCropDrivingLicenseImage(true)),
+                    const SizedBox(height: 16),
 
-                  // CNIC Back Side Upload
-                  _buildImagePickerBack(
-                      context,
-                      strings.licenseBackLabel,
-                      registrationProvider.drivingLicenseBackImage,
-                      () => registrationProvider
-                          .pickAndCropDrivingLicenseImage(false)),
-                  const SizedBox(height: 16),
+                    // CNIC Back Side Upload
+                    _buildImagePickerBack(
+                        context,
+                        strings.licenseBackLabel,
+                        registrationProvider.drivingLicenseBackImage,
+                        () => registrationProvider
+                            .pickAndCropDrivingLicenseImage(false)),
+                    const SizedBox(height: 16),
 
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.black12),
-                      borderRadius: BorderRadius.circular(15),
-                      color: Colors.white,
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black12,
-                          offset: Offset(0, 2),
-                          blurRadius: 6.0,
-                        ),
-                      ],
-                    ),
-                    child: TextFormField(
-                      controller: registrationProvider.drivingLicenseController,
-                      decoration: InputDecoration(
-                        labelText: strings.licenseNumberField,
-                        helperText: strings.licenseFormatExample,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(12),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.black12),
+                        borderRadius: BorderRadius.circular(15),
+                        color: Colors.white,
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black12,
+                            offset: Offset(0, 2),
+                            blurRadius: 6.0,
                           ),
-                          borderSide: BorderSide(),
+                        ],
+                      ),
+                      child: TextFormField(
+                        controller:
+                            registrationProvider.drivingLicenseController,
+                        decoration: InputDecoration(
+                          labelText: strings.licenseNumberField,
+                          helperText: strings.licenseFormatExample,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(
+                              Radius.circular(12),
+                            ),
+                            borderSide: BorderSide(),
+                          ),
+                        ),
+                        keyboardType: TextInputType.text,
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return strings.licenseNumberRequired;
+                          }
+                          if (!registrationProvider.licenseRegExp
+                              .hasMatch(value)) {
+                            return strings.licenseNumberInvalid;
+                          }
+                          return null;
+                        },
+                        onChanged: (value) => registrationProvider
+                            .checkDrivingLicenseFormValidity(),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    SizedBox(
+                      width: MediaQuery.of(context).size.width * 0.9,
+                      height: MediaQuery.of(context).size.height * 0.09,
+                      child: ElevatedButton(
+                        onPressed: registrationProvider
+                                .isFormValidDrivingLicnese
+                            ? () async {
+                                if (_formKey.currentState?.validate() == true) {
+                                  try {
+                                    //await registrationProvider.saveUserData();
+                                    Navigator.pop(context, true);
+                                  } catch (e) {
+                                    print("Error while saving data: $e");
+                                  } finally {}
+                                }
+                              }
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              registrationProvider.isFormValidDrivingLicnese
+                                  ? Colors.green
+                                  : Colors.grey,
+                        ),
+                        child: Text(
+                          strings.done,
+                          style: const TextStyle(color: Colors.white),
                         ),
                       ),
-                      keyboardType: TextInputType.text,
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return strings.licenseNumberRequired;
-                        }
-                        if (!registrationProvider.licenseRegExp
-                            .hasMatch(value)) {
-                          return strings.licenseNumberInvalid;
-                        }
-                        return null;
-                      },
-                      onChanged: (value) => registrationProvider
-                          .checkDrivingLicenseFormValidity(),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  SizedBox(
-                    width: MediaQuery.of(context).size.width * 0.9,
-                    height: MediaQuery.of(context).size.height * 0.09,
-                    child: ElevatedButton(
-                      onPressed: registrationProvider.isFormValidDrivingLicnese
-                          ? () async {
-                              if (_formKey.currentState?.validate() == true) {
-                                try {
-                                  //await registrationProvider.saveUserData();
-                                  Navigator.pop(context, true);
-                                } catch (e) {
-                                  print("Error while saving data: $e");
-                                } finally {}
-                              }
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            registrationProvider.isFormValidDrivingLicnese
-                                ? Colors.green
-                                : Colors.grey,
-                      ),
-                      child: Text(
-                        strings.done,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

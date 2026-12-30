@@ -146,4 +146,10 @@ test("allows authenticated map reads and only valid owner location writes", asyn
       timestamp: Date.now(),
     }),
   );
+  await assertFails(
+    set(ref(driverDb, "onlineDrivers/driver-1"), {
+      ...validLocation,
+      isAdmin: true,
+    }),
+  );
 });

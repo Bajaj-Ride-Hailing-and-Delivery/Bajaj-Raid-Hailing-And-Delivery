@@ -201,6 +201,7 @@ class _HomePageState extends State<HomePage> {
   bool completionDialogShown = false;
   bool _isRefreshingTripStatus = false;
   StreamSubscription<DatabaseEvent>? onlineDriversSubscription;
+  Timer? _onlineDriversPruneTimer;
   bool requestingDirectionDetailsInfo = false;
   String selectedPaymentMethod = "Cash"; // Default selection
   DateTime? scheduledFor;
@@ -360,7 +361,7 @@ class _HomePageState extends State<HomePage> {
       final currentAddress = Provider.of<AppInfoClass>(context, listen: false)
               .pickUpLocation
               ?.placeName ??
-          "Debre Markos, Ethiopia";
+          AppLocalizations.of(context)!.defaultLocationName;
       setState(() {
         markerSet.removeWhere((m) => m.markerId.value == "userLocationPin");
         markerSet.add(
@@ -370,7 +371,7 @@ class _HomePageState extends State<HomePage> {
             icon:
                 BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueCyan),
             infoWindow: InfoWindow(
-              title: "የእኔ አካባቢ / My Location",
+              title: AppLocalizations.of(context)!.myLocationTitle,
               snippet: currentAddress,
             ),
           ),
@@ -449,7 +450,8 @@ class _HomePageState extends State<HomePage> {
 
     if (dropOffDestinationLocation == null ||
         dropOffDestinationLocation.latitudePosition == null) {
-      cMethods.displaySnackBar("Please select a destination place", context);
+      cMethods.displaySnackBar(
+          AppLocalizations.of(context)!.selectDestinationPrompt, context);
       return;
     }
 
@@ -462,8 +464,9 @@ class _HomePageState extends State<HomePage> {
     showDialog(
       barrierDismissible: false,
       context: context,
-      builder: (BuildContext context) =>
-          LoadingDialog(messageText: "Getting direction..."),
+      builder: (BuildContext context) => LoadingDialog(
+        messageText: AppLocalizations.of(context)!.gettingDirections,
+      ),
     );
 
     ///Directions API
@@ -605,8 +608,9 @@ class _HomePageState extends State<HomePage> {
       position: pickupGeoGraphicCoOrdinates,
       icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
       infoWindow: InfoWindow(
-          title: "መነሻ / Start",
-          snippet: pickUpLocation.placeName ?? "Pickup Location"),
+          title: AppLocalizations.of(context)!.pickup,
+          snippet: pickUpLocation.placeName ??
+              AppLocalizations.of(context)!.pickupAddress),
     );
 
     Marker dropOffDestinationPointMarker = Marker(
@@ -614,9 +618,10 @@ class _HomePageState extends State<HomePage> {
       position: dropOffDestinationGeoGraphicCoOrdinates,
       icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
       infoWindow: InfoWindow(
-          title: "መዳረሻ / Destination",
+          title: AppLocalizations.of(context)!.dropoff,
           snippet:
-              dropOffDestinationLocation.placeName ?? "Destination Location"),
+              dropOffDestinationLocation.placeName ??
+                  AppLocalizations.of(context)!.destinationAddress),
     );
 
     //add circles to pickup and dropOffDestination points
@@ -654,6 +659,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   resetAppNow() {
+    final strings = AppLocalizations.of(context)!;
     tripStatusTimer?.cancel();
     tripStatusTimer = null;
     driverLocationSubscription?.cancel();
@@ -677,7 +683,7 @@ class _HomePageState extends State<HomePage> {
       photoDriver = "";
       phoneNumberDriver = "";
       carDetailsDriver = "";
-      tripStatusDisplay = 'Driver is Arriving';
+      tripStatusDisplay = strings.driverArriving;
       isDeliveryMode = false;
       recipientPhoneController.clear();
       packageNoteController.clear();
@@ -696,8 +702,9 @@ class _HomePageState extends State<HomePage> {
       if ((response['statusCode'] as int? ?? 500) >= 400 && mounted) {
         final data = response['data'];
         final message = data is Map
-            ? data['error']?.toString() ?? 'Unable to cancel the trip.'
-            : 'Unable to cancel the trip.';
+            ? data['error']?.toString() ??
+                AppLocalizations.of(context)!.cancelTripFailed
+            : AppLocalizations.of(context)!.cancelTripFailed;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message)),
         );
@@ -754,34 +761,69 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _pruneStaleOnlineDrivers() {
+    final staleBefore = DateTime.now()
+        .subtract(const Duration(minutes: 5))
+        .millisecondsSinceEpoch;
+    final previousCount = ManageDriversMethods.nearbyOnlineDriversList.length;
+    ManageDriversMethods.nearbyOnlineDriversList.removeWhere(
+      (driver) => driver.timestamp == null || driver.timestamp! < staleBefore,
+    );
+    if (ManageDriversMethods.nearbyOnlineDriversList.length != previousCount) {
+      updateAvailableNearbyOnlineDriversOnMap();
+    }
+  }
+
   Future<void> initializeGeoFireListener() async {
     // Simple Firebase listener instead of buggy GeoFire
     try {
+      _onlineDriversPruneTimer ??= Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => _pruneStaleOnlineDrivers(),
+      );
       onlineDriversSubscription = FirebaseDatabase.instance
           .ref()
           .child("onlineDrivers")
           .onValue
           .listen((event) {
         try {
-          if (event.snapshot.value != null) {
-            Map driversData = event.snapshot.value as Map;
-            ManageDriversMethods.nearbyOnlineDriversList.clear();
-
+          final driversData = event.snapshot.value;
+          ManageDriversMethods.nearbyOnlineDriversList.clear();
+          if (driversData is Map) {
+            final staleBefore = DateTime.now()
+                .subtract(const Duration(minutes: 5))
+                .millisecondsSinceEpoch;
             driversData.forEach((key, value) {
-              if (value is Map &&
-                  value['latitude'] != null &&
-                  value['longitude'] != null) {
-                OnlineNearbyDrivers driver = OnlineNearbyDrivers();
-                driver.uidDriver = key;
-                driver.latDriver = value['latitude'];
-                driver.lngDriver = value['longitude'];
-                ManageDriversMethods.nearbyOnlineDriversList.add(driver);
+              if (value is! Map) return;
+              final latitude = double.tryParse(value['latitude']?.toString() ?? '');
+              final longitude =
+                  double.tryParse(value['longitude']?.toString() ?? '');
+              final timestampValue = value['timestamp'];
+              if (latitude == null ||
+                  longitude == null ||
+                  timestampValue is! num ||
+                  !latitude.isFinite ||
+                  !longitude.isFinite ||
+                  !timestampValue.isFinite ||
+                  timestampValue < staleBefore ||
+                  latitude < -90 ||
+                  latitude > 90 ||
+                  longitude < -180 ||
+                  longitude > 180) {
+                return;
               }
+              ManageDriversMethods.nearbyOnlineDriversList.add(
+                OnlineNearbyDrivers(
+                  uidDriver: key.toString(),
+                  latDriver: latitude,
+                  lngDriver: longitude,
+                  timestamp: timestampValue.toInt(),
+                ),
+              );
             });
-
-            updateAvailableNearbyOnlineDriversOnMap();
-            nearbyOnlineDriversKeysLoaded = true;
           }
+          updateAvailableNearbyOnlineDriversOnMap();
+          nearbyOnlineDriversKeysLoaded = true;
         } catch (e) {
           print('Error processing driver data: $e');
         }
@@ -813,8 +855,9 @@ class _HomePageState extends State<HomePage> {
 
     final response = await ApiService.requestTrip(
       tripType: isDeliveryMode ? 'delivery' : 'ride',
-      pickupLandmark: pickUpLocation.placeName ?? 'Pickup location',
-      dropoffLandmark: dropOffDestinationLocation.placeName ?? 'Destination',
+      pickupLandmark: pickUpLocation.placeName ?? strings.pickupAddress,
+      dropoffLandmark:
+          dropOffDestinationLocation.placeName ?? strings.destinationAddress,
       pickupLat: pickUpLocation.latitudePosition!,
       pickupLng: pickUpLocation.longitudePosition!,
       dropoffLat: dropOffDestinationLocation.latitudePosition!,
@@ -838,7 +881,7 @@ class _HomePageState extends State<HomePage> {
         final body = response['data'];
         final error = body is Map
             ? body['error']?.toString() ?? body.toString()
-            : 'Could not create trip request.';
+            : strings.tripRequestFailed;
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error)));
       }
@@ -863,6 +906,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refreshTripStatus() async {
+    final strings = AppLocalizations.of(context)!;
     if (activeTripId.isEmpty || _isRefreshingTripStatus) return;
     _isRefreshingTripStatus = true;
     Map<String, dynamic>? trip;
@@ -897,11 +941,11 @@ class _HomePageState extends State<HomePage> {
       status = newStatus;
       if (newStatus == 'accepted') {
         displayTripDetailsContainer();
-        tripStatusDisplay = 'Driver is on the way';
+        tripStatusDisplay = strings.driverOnTheWay;
       } else if (newStatus == 'arrived') {
-        tripStatusDisplay = 'Driver has arrived';
+        tripStatusDisplay = strings.driverHasArrived;
       } else if (newStatus == 'started') {
-        tripStatusDisplay = 'Trip in progress';
+        tripStatusDisplay = strings.tripInProgress;
       } else if (newStatus == 'cancelled') {
         tripStatusTimer?.cancel();
         driverLocationSubscription?.cancel();
@@ -1030,8 +1074,9 @@ class _HomePageState extends State<HomePage> {
         }
         final body = payment['data'];
         final error = body is Map
-            ? body['error']?.toString() ?? 'Payment confirmation failed.'
-            : 'Payment confirmation failed.';
+            ? body['error']?.toString() ??
+                strings.paymentConfirmationFailed
+            : strings.paymentConfirmationFailed;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(error)),
@@ -1137,6 +1182,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   updateFromDriverCurrentLocationToPickUp(driverCurrentLocationLatLng) async {
+    final strings = AppLocalizations.of(context)!;
     if (!requestingDirectionDetailsInfo) {
       requestingDirectionDetailsInfo = true;
 
@@ -1163,7 +1209,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         tripStatusDisplay =
-            "Driver is Coming ${directionDetailsPickup.durationTextString}";
+            "${strings.driverIsComing} ${directionDetailsPickup.durationTextString}";
       });
 
       requestingDirectionDetailsInfo = false;
@@ -1172,6 +1218,7 @@ class _HomePageState extends State<HomePage> {
 
   updateFromDriverCurrentLocationToDropOffDestination(
       driverCurrentLocationLatLng) async {
+    final strings = AppLocalizations.of(context)!;
     if (!requestingDirectionDetailsInfo) {
       requestingDirectionDetailsInfo = true;
 
@@ -1201,7 +1248,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         tripStatusDisplay =
-            "Drop Off Location ${directionDetailsPickup.durationTextString}";
+            "${strings.dropOffLocationStatus} ${directionDetailsPickup.durationTextString}";
       });
 
       requestingDirectionDetailsInfo = false;
@@ -1213,6 +1260,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     tripStatusTimer?.cancel();
+    _onlineDriversPruneTimer?.cancel();
     driverLocationSubscription?.cancel();
     onlineDriversSubscription?.cancel();
     recipientPhoneController.dispose();
@@ -2317,7 +2365,7 @@ class _HomePageState extends State<HomePage> {
                           generatedDeliveryOtp.isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Text(
-                          'Recipient PIN: $generatedDeliveryOtp',
+                          '${strings.recipientPinLabel}: $generatedDeliveryOtp',
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
@@ -2423,9 +2471,9 @@ class _HomePageState extends State<HomePage> {
                                 const SizedBox(
                                   height: 11,
                                 ),
-                                const Text(
-                                  "Call",
-                                  style: TextStyle(
+                                Text(
+                                  strings.call,
+                                  style: const TextStyle(
                                     color: Colors.white,
                                   ),
                                 ),
@@ -2465,9 +2513,10 @@ class _HomePageState extends State<HomePage> {
                                         ),
                                       ),
                                       const SizedBox(height: 11),
-                                      const Text(
-                                        'Chat',
-                                        style: TextStyle(color: Colors.white),
+                                      Text(
+                                        strings.chatLabel,
+                                        style: const TextStyle(
+                                            color: Colors.white),
                                       ),
                                     ],
                                   ),

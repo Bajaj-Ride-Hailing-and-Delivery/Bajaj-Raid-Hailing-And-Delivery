@@ -23,7 +23,6 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
     Provider.of<RegistrationProvider>(context, listen: false)
         .retrieveCurrentDriverInfo();
