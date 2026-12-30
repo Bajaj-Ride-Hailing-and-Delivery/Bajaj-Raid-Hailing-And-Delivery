@@ -194,22 +194,29 @@ class _DriverRegistrationState extends State<DriverRegistration> {
                   child: ElevatedButton(
                     onPressed: isAllComplete && !registrationProvider.isLoading
                         ? () async {
-                            registrationProvider.startLoading();
+                            final commonMethods = CommonMethods();
                             try {
-                              await registrationProvider.saveUserData(context);
+                              final saved = await registrationProvider
+                                  .saveUserData(context);
+                              if (!saved || !context.mounted) return;
                               Navigator.pushReplacement(
                                 context,
                                 MaterialPageRoute(
                                   builder: (c) => const Dashboard(),
                                 ),
                               );
-                              CommonMethods commonMethods = CommonMethods();
                               commonMethods.displaySnackBar(
                                   strings.accountCreated, context);
-                            } catch (e) {
-                              print("Error while saving data: $e");
-                            } finally {
-                              registrationProvider.stopLoading();
+                            } catch (error, stackTrace) {
+                              debugPrint(
+                                  "Error while completing driver registration: $error");
+                              debugPrintStack(stackTrace: stackTrace);
+                              if (context.mounted) {
+                                commonMethods.displaySnackBar(
+                                  error.toString(),
+                                  context,
+                                );
+                              }
                             }
                           }
                         : null,
