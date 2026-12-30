@@ -37,11 +37,38 @@ class ApiService {
             body: jsonEncode({'id_token': idToken, 'role': role}),
           )
           .timeout(const Duration(seconds: 30));
-      final data = jsonDecode(response.body);
-      if (response.statusCode == 200 && data['tokens'] != null) {
-        await setToken(data['tokens']['access']);
+      final dynamic decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        return {
+          'statusCode': response.statusCode,
+          'data': {
+            'error':
+                'Backend returned an unexpected response (HTTP ${response.statusCode}).'
+          }
+        };
+      }
+      if (decoded is! Map<String, dynamic>) {
+        return {
+          'statusCode': 502,
+          'data': {'error': 'Backend returned an invalid response.'}
+        };
+      }
+      final data = decoded;
+      if (response.statusCode == 200) {
+        final tokens = data['tokens'];
+        if (tokens is! Map<String, dynamic> ||
+            tokens['access'] is! String ||
+            tokens['refresh'] is! String) {
+          return {
+            'statusCode': 502,
+            'data': {'error': 'Backend response did not include valid session tokens.'}
+          };
+        }
+        await setToken(tokens['access'] as String);
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('jwt_refresh_token', data['tokens']['refresh']);
+        await prefs.setString('jwt_refresh_token', tokens['refresh'] as String);
       }
       return {'statusCode': response.statusCode, 'data': data};
     } catch (e) {

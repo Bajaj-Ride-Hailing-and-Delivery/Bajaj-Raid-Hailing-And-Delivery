@@ -115,6 +115,8 @@ else:
         }
     }
 
+DATABASES['default']['CONN_HEALTH_CHECKS'] = True
+
 
 # Caching Configuration (In-Memory LocMem Cache for High-Performance GIS Lookups)
 CACHES = {

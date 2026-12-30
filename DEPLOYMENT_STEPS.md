@@ -6,6 +6,7 @@
 
 1. Deploy the latest changes to the existing Render service. Do not create another service or sync a Blueprint until you confirm whether its database and Cron jobs already exist.
 2. Confirm the existing service's `DATABASE_URL` points to persistent PostgreSQL with backups. The checked-in Blueprint currently defines a free, temporary database.
+   Django checks persistent database connections before reuse so a dropped SSL connection is discarded and re-opened instead of failing an API request.
 3. Confirm the build log reports **158 landmarks seeded**. The backend dataset is now packaged at `backend/gis_routing/data/debre_markos_landmarks.json`; the seeder no longer depends on the old parent folder or creates demo accounts.
 4. Set `DJANGO_ADMIN_USERNAME`, `DJANGO_ADMIN_EMAIL`, and a strong `DJANGO_ADMIN_PASSWORD` in the Render web service environment. In the Render Shell, run:
 
