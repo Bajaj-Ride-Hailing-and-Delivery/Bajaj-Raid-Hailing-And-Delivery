@@ -107,14 +107,9 @@ class RegistrationProvider extends ChangeNotifier {
   }
 
   void initFields(AuthenticationProvider authProvider) {
-    if (!authProvider.isGoogleSignedIn) {
-      phoneController.text = authProvider.phoneNumber ?? '';
-    }
-    if (authProvider.isGoogleSignedIn) {
-      emailController.text =
-          authProvider.firebaseAuth.currentUser!.email.toString();
-      phoneController.text = '';
-    }
+    final user = authProvider.firebaseAuth.currentUser;
+    emailController.text = user?.email ?? '';
+    phoneController.text = authProvider.phoneNumber ?? user?.phoneNumber ?? '';
     checkBasicFormValidity();
   }
 
