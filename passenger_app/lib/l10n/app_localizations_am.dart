@@ -189,6 +189,25 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get schedule => 'ጊዜ ይያዙ';
   @override
+  String get reportLostItem => 'የጠፋ እቃ ሪፖርት ያድርጉ';
+  @override
+  String get itemCategory => 'የእቃው አይነት';
+  @override
+  String get itemDescription => 'እቃውን ይግለጹ';
+  @override
+  String get lostItemSubmitted => 'ሪፖርቱ ለድጋፍ ተልኳል';
+  @override
+  String get phoneItem => 'ስልክ';
+  @override
+  String get bagItem => 'ቦርሳ';
+  @override
+  String get documentItem => 'ሰነድ';
+  @override
+  String get otherItem => 'ሌላ';
+  @override
+  String get lostItemPrivacyNote =>
+      'ድጋፍ ቡድኑ ግንኙነቱን ያስተባብራል። ስልክ ቁጥር ወይም የግል የመገናኛ መረጃ አያካትቱ።';
+  @override
   String get change => 'ቀይር';
   @override
   String get findDriver => 'ሹፌር ፈልግ';
@@ -256,6 +275,18 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get referralCodePrompt => 'የሪፈራል ኮድ አለዎት?';
   @override
+  String get promoCodeHint => 'የቅናሽ ኮድ (አማራጭ)';
+  @override
+  String get promoDiscountApplied => 'የቅናሽ ኮድ ቅናሽ ተተግብሯል';
+  @override
+  String get loyaltyRewards => 'የተሳፋሪ ታማኝነት ሽልማት';
+  @override
+  String get loyaltyEarnedThisMonth => 'በዚህ ወር የተገኘ';
+  @override
+  String get loyaltyProgramDisabled => 'የታማኝነት ሽልማቶች አሁን አልተነቃቁም።';
+  @override
+  String get couldNotLoadLoyalty => 'የታማኝነት ሽልማት ዝርዝሮችን መጫን አልተቻለም።';
+  @override
   String get applyCode => 'ኮዱን ተግብር';
   @override
   String get referralCodeApplied => 'የሪፈራል ኮዱ ተተግብሯል።';
@@ -306,8 +337,7 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get ok => 'እሺ';
   @override
-  String get choosePickupAndDestination =>
-      'መጀመሪያ የመነሻና መድረሻ ቦታ ይምረጡ።';
+  String get choosePickupAndDestination => 'መጀመሪያ የመነሻና መድረሻ ቦታ ይምረጡ።';
   @override
   String get tripCancelled => 'ጉዞው ተሰርዟል።';
   @override
@@ -445,8 +475,7 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get continueAction => 'ቀጥል';
   @override
-  String get appleSignInUnavailable =>
-      'Apple መግቢያ በiOS መሳሪያዎች ላይ ብቻ ይገኛል።';
+  String get appleSignInUnavailable => 'Apple መግቢያ በiOS መሳሪያዎች ላይ ብቻ ይገኛል።';
   @override
   String get profileSetup => 'የመገለጫ ማዋቀር';
   @override
@@ -455,4 +484,31 @@ class AppLocalizationsAm extends AppLocalizations {
   String get enterEmailAddress => 'ኢሜይል አድራሻዎን ያስገቡ';
   @override
   String get enterPhoneNumber => 'ስልክ ቁጥርዎን ያስገቡ';
+
+  @override
+  String get carpoolOptInTitle => 'ጉዞዬን እጋራ';
+
+  @override
+  String get carpoolOptInDescription =>
+      'የሌላ ተሳፋሪ መነሻና መድረሻ በ1 ኪ.ሜ ውስጥ እና የመነሻ ጊዜው በ15 ደቂቃ ውስጥ ከሆነ ይገናኛሉ። ክፍያዎ አይቀንስም።';
+
+  @override
+  String get carpoolProposalTitle => 'ይህን ጉዞ ማጋራት ይፈልጋሉ?';
+
+  @override
+  String get carpoolProposalMessage =>
+      'የሌላ ተሳፋሪ መነሻና መድረሻ በአቅራቢያ ነው። ሁለቱም ተሳፋሪዎች መስማማት አለባቸው፤ ክፍያዎ አይቀንስም።';
+
+  @override
+  String get carpoolAccept => 'የጋራ ጉዞን ተቀበል';
+
+  @override
+  String get carpoolDecline => 'በብቻዬ እቀጥል';
+
+  @override
+  String get carpoolWaitingConsent => 'ሌላው ተሳፋሪ ጉዞውን እስኪያጋራ በመጠባበቅ ላይ።';
+
+  @override
+  String get carpoolSearchingDriver =>
+      'ሁለቱም ተሳፋሪዎች ተስማምተዋል። ለጋራ ጉዞዎ ሹፌር በመፈለግ ላይ ነን።';
 }

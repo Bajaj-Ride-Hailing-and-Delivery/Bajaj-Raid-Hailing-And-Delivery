@@ -228,5 +228,22 @@
   "allowingLogin": "Signing in...",
   "registeringAccount": "Creating your account...",
   "driverRecordMissing": "Driver record was not found.",
-  "defaultLocationName": "Debre Markos"
+  "defaultLocationName": "Debre Markos",
+  "carpoolSharedRide": "Shared ride",
+  "carpoolOtherPickup": "Second passenger pickup",
+  "carpoolOtherDropoff": "Second passenger drop-off",
+  "carpoolPartnerName": "Second passenger",
+  "reportLostItem": "Report a lost item",
+  "itemCategory": "Item category",
+  "itemDescription": "Describe the item",
+  "lostItemSubmitted": "Report sent to support",
+  "phoneItem": "Phone",
+  "bagItem": "Bag",
+  "documentItem": "Document",
+  "otherItem": "Other",
+  "lostItemPrivacyNote": "Support will help coordinate. Do not include phone numbers or private contact details.",
+  "myLocation": "My location",
+  "weeklyIncentive": "Weekly trip incentive",
+  "weeklyIncentiveNotActive": "No weekly incentive is active.",
+  "weeklyIncentiveEarned": "Earned"
 }

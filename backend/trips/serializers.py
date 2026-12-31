@@ -3,8 +3,18 @@ Serializers for bid validation API.
 STEP 5: Bid Validation Backend
 """
 
+from django.core.exceptions import ValidationError
+from django.db.models import Q
 from rest_framework import serializers
-from .models import Trip, Tariff, Rating, CancellationLog
+from .models import (
+    CarpoolMatch,
+    CancellationLog,
+    PromoCode,
+    Rating,
+    RewardSettings,
+    Tariff,
+    Trip,
+)
 
 
 class TariffSerializer(serializers.ModelSerializer):
@@ -23,6 +33,7 @@ class TripSerializer(serializers.ModelSerializer):
     driver_firebase_uid = serializers.SerializerMethodField()
     driver_latitude = serializers.SerializerMethodField()
     driver_longitude = serializers.SerializerMethodField()
+    carpool_match = serializers.SerializerMethodField()
 
     class Meta:
         model = Trip
@@ -56,6 +67,67 @@ class TripSerializer(serializers.ModelSerializer):
 
     def get_driver_longitude(self, obj):
         return obj.driver.current_longitude if obj.driver else None
+
+    def get_carpool_match(self, obj):
+        match = (
+            CarpoolMatch.objects.filter(Q(trip_a=obj) | Q(trip_b=obj))
+            .select_related(
+                'trip_a',
+                'trip_a__passenger',
+                'trip_b',
+                'trip_b__passenger',
+            )
+            .order_by('-created_at')
+            .first()
+        )
+        if match is None:
+            return None
+        if match.trip_a_id == obj.id:
+            partner_trip = match.trip_b
+            passenger_accepted = match.passenger_a_accepted_at is not None
+        else:
+            partner_trip = match.trip_a
+            passenger_accepted = match.passenger_b_accepted_at is not None
+
+        if match.status not in (
+            'passenger_pending',
+            'driver_pending',
+            'confirmed',
+        ):
+            return {
+                'match_id': str(match.id),
+                'status': match.status,
+                'current_passenger_accepted': passenger_accepted,
+                'partner_trip': None,
+            }
+
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        is_assigned_driver = bool(
+            user
+            and obj.driver_id
+            and obj.driver.user_id == user.id
+        )
+        partner = {
+            'trip_id': str(partner_trip.id),
+            'pickup_landmark_name': partner_trip.pickup_landmark_name,
+            'dropoff_landmark_name': partner_trip.dropoff_landmark_name,
+            'scheduled_for': partner_trip.scheduled_for,
+            'fare_amount_etb': partner_trip.fare_amount_etb,
+        }
+        if is_assigned_driver and match.status == 'confirmed':
+            partner['passenger_name'] = (
+                partner_trip.passenger.full_name
+                or partner_trip.passenger.username
+            )
+            partner['passenger_phone'] = partner_trip.passenger.phone_number or ''
+
+        return {
+            'match_id': str(match.id),
+            'status': match.status,
+            'current_passenger_accepted': passenger_accepted,
+            'partner_trip': partner,
+        }
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -128,6 +200,15 @@ class TripCreateInputSerializer(serializers.Serializer):
         allow_null=True,
         min_value=0,
     )
+    promo_code = serializers.CharField(required=False, allow_blank=True, max_length=32)
+    carpool_opt_in = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs):
+        if attrs['carpool_opt_in'] and attrs['trip_type'] != 'ride':
+            raise serializers.ValidationError({
+                'carpool_opt_in': 'Carpooling is available for passenger rides only.',
+            })
+        return attrs
 
     def validate_bid_amount_etb(self, value):
         if value is not None and value <= 0:
@@ -178,6 +259,69 @@ class BidValidationRequestSerializer(serializers.Serializer):
     bid_amount_etb = serializers.FloatField(required=True, min_value=0)
     is_delivery = serializers.BooleanField(required=False, default=False)
     is_peak_hour = serializers.BooleanField(required=False, default=False)
+
+
+class PromoCodeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PromoCode
+        fields = (
+            'id',
+            'code',
+            'discount_type',
+            'discount_value',
+            'max_discount_etb',
+            'trip_type',
+            'starts_at',
+            'expires_at',
+            'max_redemptions',
+            'max_per_passenger',
+            'is_active',
+            'created_at',
+        )
+        read_only_fields = ('id', 'created_at')
+
+    def validate_code(self, value):
+        normalized = value.strip().upper()
+        if not normalized or not normalized.replace('-', '').isalnum():
+            raise serializers.ValidationError('Use only letters, numbers, and hyphens.')
+        return normalized
+
+    def validate(self, attrs):
+        instance = self.instance or PromoCode()
+        for field, value in attrs.items():
+            setattr(instance, field, value)
+        try:
+            instance.full_clean()
+        except ValidationError as error:
+            raise serializers.ValidationError(error.message_dict) from error
+        return attrs
+
+
+class RewardSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RewardSettings
+        fields = (
+            'loyalty_enabled',
+            'loyalty_rate_percent',
+            'loyalty_max_per_trip_etb',
+            'loyalty_monthly_cap_etb',
+            'incentive_enabled',
+            'incentive_weekly_trip_target',
+            'incentive_bonus_etb',
+            'incentive_weekly_budget_etb',
+            'updated_at',
+        )
+        read_only_fields = ('updated_at',)
+
+    def validate(self, attrs):
+        instance = self.instance or RewardSettings()
+        for field, value in attrs.items():
+            setattr(instance, field, value)
+        try:
+            instance.full_clean()
+        except ValidationError as error:
+            raise serializers.ValidationError(error.message_dict) from error
+        return attrs
 
     def validate_bid_amount_etb(self, value):
         """

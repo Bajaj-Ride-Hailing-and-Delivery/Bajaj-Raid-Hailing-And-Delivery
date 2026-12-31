@@ -1,9 +1,11 @@
 from django.db import models
+from django.core.exceptions import ValidationError
 from users.models import User, DriverProfile
 from gis_routing.models import Landmark
 from django.utils import timezone
 import uuid
 import secrets
+from decimal import Decimal
 
 class Tariff(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -215,6 +217,8 @@ class Trip(models.Model):
     fare_adjustment_etb = models.FloatField(default=0.0)
     proposed_fare_amount_etb = models.FloatField(null=True, blank=True)
     wallet_credit_applied_etb = models.FloatField(default=0.0)
+    promo_code_applied = models.CharField(max_length=32, blank=True, default='')
+    promo_discount_applied_etb = models.FloatField(default=0.0)
     passenger_payable_etb = models.FloatField(default=0.0)
     fare_adjustment_status = models.CharField(
         max_length=10,
@@ -226,6 +230,7 @@ class Trip(models.Model):
     scheduled_for = models.DateTimeField(null=True, blank=True)
     is_scheduled = models.BooleanField(default=False)
     scheduled_driver_notified_at = models.DateTimeField(null=True, blank=True)
+    carpool_opt_in = models.BooleanField(default=False)
     insurance_opted = models.BooleanField(default=False)
     insurance_fee_etb = models.FloatField(default=5.0)
 
@@ -246,6 +251,204 @@ class Trip(models.Model):
         return f"Trip {self.id} [{self.trip_type.upper()}] - {self.pickup_landmark_name} -> {self.dropoff_landmark_name} ({self.status})"
 
 
+class CarpoolMatch(models.Model):
+    STATUSES = (
+        ('passenger_pending', 'Waiting for passenger consent'),
+        ('driver_pending', 'Waiting for driver acceptance'),
+        ('confirmed', 'Confirmed'),
+        ('declined', 'Declined'),
+        ('expired', 'Expired'),
+        ('cancelled', 'Cancelled'),
+        ('completed', 'Completed'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip_a = models.ForeignKey(
+        Trip,
+        on_delete=models.CASCADE,
+        related_name='carpool_matches_a',
+    )
+    trip_b = models.ForeignKey(
+        Trip,
+        on_delete=models.CASCADE,
+        related_name='carpool_matches_b',
+    )
+    status = models.CharField(
+        max_length=24,
+        choices=STATUSES,
+        default='passenger_pending',
+    )
+    passenger_a_accepted_at = models.DateTimeField(null=True, blank=True)
+    passenger_b_accepted_at = models.DateTimeField(null=True, blank=True)
+    driver_accepted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status', 'created_at'], name='carpool_status_created_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(trip_a=models.F('trip_b')),
+                name='carpool_distinct_trips',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Carpool match {self.id} ({self.status})'
+
+
+class PromoCode(models.Model):
+    DISCOUNT_TYPES = (
+        ('percent', 'Percentage'),
+    )
+    TRIP_TYPES = (
+        ('all', 'All trips'),
+        ('ride', 'Passenger rides'),
+        ('delivery', 'Deliveries'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    code = models.CharField(max_length=32, unique=True)
+    discount_type = models.CharField(max_length=10, choices=DISCOUNT_TYPES)
+    discount_value = models.DecimalField(max_digits=7, decimal_places=2)
+    max_discount_etb = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    trip_type = models.CharField(max_length=10, choices=TRIP_TYPES, default='all')
+    starts_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    max_redemptions = models.PositiveIntegerField(default=100)
+    max_per_passenger = models.PositiveSmallIntegerField(default=1)
+    is_active = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def clean(self):
+        errors = {}
+        if self.discount_type == 'percent':
+            if not Decimal('0') < self.discount_value <= Decimal('50'):
+                errors['discount_value'] = 'Percentage discounts must be above 0 and at most 50%.'
+            if not self.max_discount_etb or not Decimal('0') < self.max_discount_etb <= Decimal('500'):
+                errors['max_discount_etb'] = 'A percentage discount needs a cap from 0.01 to 500 ETB.'
+        if self.expires_at and self.starts_at and self.expires_at <= self.starts_at:
+            errors['expires_at'] = 'Expiry must be later than the start time.'
+        if not 1 <= self.max_redemptions <= 10000:
+            errors['max_redemptions'] = 'Redemption limits must be between 1 and 10,000.'
+        if not 1 <= self.max_per_passenger <= 10:
+            errors['max_per_passenger'] = 'Per-passenger limits must be between 1 and 10.'
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.code = self.code.strip().upper()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.code
+
+
+class PromoRedemption(models.Model):
+    STATUS_CHOICES = (
+        ('reserved', 'Reserved for trip'),
+        ('redeemed', 'Redeemed'),
+        ('released', 'Released'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    promo_code = models.ForeignKey(
+        PromoCode,
+        on_delete=models.PROTECT,
+        related_name='redemptions',
+    )
+    passenger = models.ForeignKey(User, on_delete=models.PROTECT)
+    trip = models.OneToOneField(
+        Trip,
+        on_delete=models.PROTECT,
+        related_name='promo_redemption',
+    )
+    discount_etb = models.DecimalField(max_digits=8, decimal_places=2)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='reserved')
+    reserved_until = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    redeemed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class RewardSettings(models.Model):
+    id = models.CharField(primary_key=True, max_length=20, default='default', editable=False)
+    loyalty_enabled = models.BooleanField(default=False)
+    loyalty_rate_percent = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('0'))
+    loyalty_max_per_trip_etb = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0'))
+    loyalty_monthly_cap_etb = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0'))
+    incentive_enabled = models.BooleanField(default=False)
+    incentive_weekly_trip_target = models.PositiveSmallIntegerField(default=0)
+    incentive_bonus_etb = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0'))
+    incentive_weekly_budget_etb = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def clean(self):
+        errors = {}
+        if not Decimal('0') <= self.loyalty_rate_percent <= Decimal('5'):
+            errors['loyalty_rate_percent'] = 'Loyalty rate cannot exceed 5%.'
+        if not Decimal('0') <= self.loyalty_max_per_trip_etb <= Decimal('100'):
+            errors['loyalty_max_per_trip_etb'] = 'Per-trip loyalty credit cannot exceed 100 ETB.'
+        if not Decimal('0') <= self.loyalty_monthly_cap_etb <= Decimal('500'):
+            errors['loyalty_monthly_cap_etb'] = 'Monthly loyalty credit cannot exceed 500 ETB.'
+        if not 0 <= self.incentive_weekly_trip_target <= 100:
+            errors['incentive_weekly_trip_target'] = 'Weekly trip target must be from 0 to 100.'
+        if not Decimal('0') <= self.incentive_bonus_etb <= Decimal('1000'):
+            errors['incentive_bonus_etb'] = 'Per-driver weekly bonus cannot exceed 1,000 ETB.'
+        if not Decimal('0') <= self.incentive_weekly_budget_etb <= Decimal('100000'):
+            errors['incentive_weekly_budget_etb'] = 'Weekly incentive budget cannot exceed 100,000 ETB.'
+        if self.loyalty_enabled and (
+            self.loyalty_rate_percent <= 0
+            or self.loyalty_max_per_trip_etb <= 0
+            or self.loyalty_monthly_cap_etb <= 0
+        ):
+            errors['loyalty_enabled'] = 'Configure positive loyalty rate and caps before enabling.'
+        if self.incentive_enabled and (
+            self.incentive_weekly_trip_target <= 0
+            or self.incentive_bonus_etb <= 0
+            or self.incentive_weekly_budget_etb <= 0
+        ):
+            errors['incentive_enabled'] = 'Configure a target, bonus, and weekly budget before enabling.'
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class DriverIncentiveAward(models.Model):
+    settings = models.ForeignKey(RewardSettings, on_delete=models.PROTECT)
+    driver = models.ForeignKey(DriverProfile, on_delete=models.PROTECT, related_name='incentive_awards')
+    week_start = models.DateField()
+    qualifying_trip_count = models.PositiveSmallIntegerField()
+    amount_etb = models.DecimalField(max_digits=8, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-week_start', '-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['settings', 'driver', 'week_start'],
+                name='unique_driver_weekly_incentive_award',
+            ),
+        ]
+
+
 class TripStateLog(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='state_logs')
@@ -258,18 +461,106 @@ class TripStateLog(models.Model):
         return f"{self.trip.id} transitioned to {self.status} at {self.timestamp}"
 
 
+class ActivityAuditLog(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='activity_audit_logs',
+    )
+    actor_role = models.CharField(max_length=20, blank=True)
+    action = models.CharField(max_length=64)
+    object_type = models.CharField(max_length=64)
+    object_id = models.CharField(max_length=64, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['action', 'created_at'], name='audit_action_created_idx'),
+            models.Index(fields=['object_type', 'created_at'], name='audit_object_created_idx'),
+        ]
+        permissions = [
+            ('view_reports', 'Can view operational and financial reports'),
+            ('view_operational_data', 'Can view trip and dispatch operations'),
+            ('manage_driver_fleet', 'Can review and manage driver fleet'),
+            ('manage_financial_settings', 'Can manage tariffs, promos, and reward budgets'),
+            ('manage_safety_cases', 'Can manage SOS and cancellation safety cases'),
+            ('view_audit_log', 'Can view activity audit log'),
+            ('view_routing_data', 'Can view road network data'),
+            ('manage_routing_data', 'Can manage road network data'),
+        ]
+
+    def __str__(self):
+        return f'{self.action} {self.object_type} at {self.created_at}'
+
+
 class EmergencyAlert(models.Model):
     """SOS Panic Button Log for Passenger & Driver Safety."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='emergency_alerts')
     triggered_by = models.ForeignKey(User, on_delete=models.CASCADE)
+    resolved_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='resolved_emergency_alerts',
+    )
     latitude = models.FloatField()
     longitude = models.FloatField()
     status = models.CharField(max_length=20, default='active')  # 'active', 'resolved'
+    resolution_note = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"SOS Alert on Trip {self.trip.id} by {self.triggered_by.username} at {self.created_at}"
+
+
+class LostAndFoundReport(models.Model):
+    CATEGORIES = (
+        ('phone', 'Phone'),
+        ('bag', 'Bag'),
+        ('document', 'Document'),
+        ('other', 'Other'),
+    )
+    STATUSES = (
+        ('open', 'Open'),
+        ('in_progress', 'In progress'),
+        ('resolved', 'Resolved'),
+        ('closed', 'Closed'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    trip = models.ForeignKey(
+        Trip,
+        on_delete=models.CASCADE,
+        related_name='lost_and_found_reports',
+    )
+    reported_by = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='lost_and_found_reports',
+    )
+    category = models.CharField(max_length=20, choices=CATEGORIES)
+    description = models.CharField(max_length=500)
+    status = models.CharField(max_length=20, choices=STATUSES, default='open')
+    staff_note = models.CharField(max_length=1000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status', 'created_at'], name='lost_found_status_created_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.category} report for trip {self.trip_id}'
 
 
 class Rating(models.Model):

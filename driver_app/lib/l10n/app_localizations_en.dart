@@ -157,6 +157,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get myCompletedTrips => 'My completed trips';
   @override
+  String get reportLostItem => 'Report a lost item';
+  @override
+  String get itemCategory => 'Item category';
+  @override
+  String get itemDescription => 'Describe the item';
+  @override
+  String get lostItemSubmitted => 'Report sent to support';
+  @override
+  String get phoneItem => 'Phone';
+  @override
+  String get bagItem => 'Bag';
+  @override
+  String get documentItem => 'Document';
+  @override
+  String get otherItem => 'Other';
+  @override
+  String get lostItemPrivacyNote => 'Support will help coordinate. Do not include phone numbers or private contact details.';
+  @override
   String get noTripRecords => 'No trip records found.';
   @override
   String get pickup => 'Pickup';
@@ -190,6 +208,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get earningsByPaymentMethod => 'Earnings by payment method';
   @override
   String get peakHourEarnings => 'Peak-hour earnings';
+  @override
+  String get weeklyIncentive => 'Weekly trip incentive';
+  @override
+  String get weeklyIncentiveNotActive => 'No weekly incentive is active.';
+  @override
+  String get weeklyIncentiveEarned => 'Earned';
   @override
   String get settingsTitle => 'Settings';
   @override
@@ -520,4 +544,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driverRecordMissing => 'Driver record was not found.';
   @override
   String get defaultLocationName => 'Debre Markos';
+
+  @override
+  String get carpoolSharedRide => 'Shared ride';
+
+  @override
+  String get carpoolOtherPickup => 'Second passenger pickup';
+
+  @override
+  String get carpoolOtherDropoff => 'Second passenger drop-off';
+
+  @override
+  String get carpoolPartnerName => 'Second passenger';
 }

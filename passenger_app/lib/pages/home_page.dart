@@ -200,6 +200,11 @@ class _HomePageState extends State<HomePage> {
   Timer? tripStatusTimer;
   bool completionDialogShown = false;
   bool _isRefreshingTripStatus = false;
+  bool _isShowingCarpoolConsent = false;
+  bool _carpoolWaitingForOtherConsent = false;
+  bool _carpoolOptIn = false;
+  String? _carpoolMatchStatus;
+  final Set<String> _handledCarpoolMatchIds = {};
   StreamSubscription<DatabaseEvent>? onlineDriversSubscription;
   Timer? _onlineDriversPruneTimer;
   bool requestingDirectionDetailsInfo = false;
@@ -216,6 +221,7 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController recipientPhoneController =
       TextEditingController();
   final TextEditingController packageNoteController = TextEditingController();
+  final TextEditingController promoCodeController = TextEditingController();
   String generatedDeliveryOtp = "";
 
   Future<void> _chooseScheduledTime() async {
@@ -687,10 +693,15 @@ class _HomePageState extends State<HomePage> {
       isDeliveryMode = false;
       recipientPhoneController.clear();
       packageNoteController.clear();
+      promoCodeController.clear();
       generatedDeliveryOtp = "";
       completionDialogShown = false;
       activeTripId = "";
+      _carpoolMatchStatus = null;
+      _carpoolWaitingForOtherConsent = false;
+      _carpoolOptIn = false;
     });
+    _handledCarpoolMatchIds.clear();
   }
 
   Future<void> cancelRideRequest() async {
@@ -872,6 +883,8 @@ class _HomePageState extends State<HomePage> {
       },
       scheduledFor: scheduledFor?.toUtc().toIso8601String(),
       bidAmount: bidAmount,
+      promoCode: promoCodeController.text,
+      carpoolOptIn: !isDeliveryMode && _carpoolOptIn,
     );
     final trip =
         response['data'] is Map ? (response['data'] as Map)['trip'] : null;
@@ -889,6 +902,18 @@ class _HomePageState extends State<HomePage> {
     }
 
     activeTripId = trip['id'].toString();
+    promoCodeController.clear();
+    final promoDiscount =
+        (trip['promo_discount_applied_etb'] as num?)?.toDouble() ?? 0;
+    if (promoDiscount > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${strings.promoDiscountApplied}: ETB ${promoDiscount.toStringAsFixed(2)}',
+          ),
+        ),
+      );
+    }
     generatedDeliveryOtp = trip['delivery_code']?.toString() ?? '';
     actualFareAmount = (trip['fare_estimate_etb'] as num?)?.toDouble() ?? 0;
     status = trip['status']?.toString() ?? 'requested';
@@ -903,6 +928,82 @@ class _HomePageState extends State<HomePage> {
       const Duration(seconds: 5),
       (_) => _refreshTripStatus(),
     );
+  }
+
+  Future<void> _handleCarpoolProposal(Map<String, dynamic> match) async {
+    final matchId = match['match_id']?.toString();
+    if (matchId == null ||
+        matchId.isEmpty ||
+        _isShowingCarpoolConsent ||
+        _handledCarpoolMatchIds.contains(matchId) ||
+        match['status'] != 'passenger_pending' ||
+        match['current_passenger_accepted'] == true) {
+      return;
+    }
+
+    _isShowingCarpoolConsent = true;
+    try {
+      final strings = AppLocalizations.of(context)!;
+      final partner = match['partner_trip'] is Map
+          ? Map<String, dynamic>.from(match['partner_trip'] as Map)
+          : const <String, dynamic>{};
+      final accepted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(strings.carpoolProposalTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(strings.carpoolProposalMessage),
+              if (partner.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text('${strings.pickup}: ${partner['pickup_landmark_name'] ?? ''}'),
+                Text('${strings.dropoff}: ${partner['dropoff_landmark_name'] ?? ''}'),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(strings.carpoolDecline),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(strings.carpoolAccept),
+            ),
+          ],
+        ),
+      );
+      if (accepted == null || !mounted) return;
+
+      final response = await ApiService.respondToCarpoolMatch(
+        matchId: matchId,
+        accept: accepted,
+      );
+      if (response['statusCode'] != 200) {
+        final data = response['data'];
+        final error = data is Map
+            ? data['error']?.toString() ?? strings.tripRequestFailed
+            : strings.tripRequestFailed;
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error)));
+        }
+        return;
+      }
+
+      _handledCarpoolMatchIds.add(matchId);
+      if (accepted && mounted) {
+        setState(() => _carpoolWaitingForOtherConsent = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.carpoolWaitingConsent)),
+        );
+      }
+    } finally {
+      _isShowingCarpoolConsent = false;
+    }
   }
 
   Future<void> _refreshTripStatus() async {
@@ -926,6 +1027,23 @@ class _HomePageState extends State<HomePage> {
       _isRefreshingTripStatus = false;
       resetAppNow();
       return;
+    }
+    final matchValue = trip['carpool_match'];
+    if (matchValue is Map) {
+      final match = Map<String, dynamic>.from(matchValue);
+      final matchStatus = match['status']?.toString();
+      final waitingForConsent = matchStatus == 'passenger_pending' &&
+          match['current_passenger_accepted'] == true;
+      if (_carpoolMatchStatus != matchStatus ||
+          _carpoolWaitingForOtherConsent != waitingForConsent) {
+        setState(() {
+          _carpoolMatchStatus = matchStatus;
+          _carpoolWaitingForOtherConsent = waitingForConsent;
+        });
+      }
+      if (matchStatus == 'passenger_pending') {
+        await _handleCarpoolProposal(match);
+      }
     }
     final newStatus = trip['status']?.toString();
     final driverName = trip['driver_name']?.toString() ?? '';
@@ -1265,6 +1383,7 @@ class _HomePageState extends State<HomePage> {
     onlineDriversSubscription?.cancel();
     recipientPhoneController.dispose();
     packageNoteController.dispose();
+    promoCodeController.dispose();
     bidController.dispose();
     super.dispose();
   }
@@ -1664,6 +1783,7 @@ class _HomePageState extends State<HomePage> {
                                   onTap: () {
                                     setState(() {
                                       isDeliveryMode = true;
+                                      _carpoolOptIn = false;
                                       if (generatedDeliveryOtp.isEmpty) {
                                         generatedDeliveryOtp =
                                             (1000 + Random().nextInt(9000))
@@ -2078,6 +2198,26 @@ class _HomePageState extends State<HomePage> {
                                 const SizedBox(
                                   height: 5,
                                 ),
+                                TextField(
+                                  controller: promoCodeController,
+                                  textCapitalization:
+                                      TextCapitalization.characters,
+                                  style: const TextStyle(color: Colors.white),
+                                  decoration: InputDecoration(
+                                    labelText: strings.promoCodeHint,
+                                    isDense: true,
+                                    prefixIcon: const Icon(
+                                      Icons.discount_outlined,
+                                      color: Colors.white70,
+                                    ),
+                                    filled: true,
+                                    fillColor: Colors.black26,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
                                 Row(
                                   children: [
                                     const Icon(
@@ -2174,6 +2314,28 @@ class _HomePageState extends State<HomePage> {
                                       ),
                                   ],
                                 ),
+                                if (!isDeliveryMode)
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    title: Text(
+                                      strings.carpoolOptInTitle,
+                                      style:
+                                          const TextStyle(color: Colors.white),
+                                    ),
+                                    subtitle: Text(
+                                      strings.carpoolOptInDescription,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    value: _carpoolOptIn,
+                                    activeColor: Colors.amber,
+                                    onChanged: (value) => setState(
+                                      () => _carpoolOptIn = value,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -2361,6 +2523,29 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ],
                       ),
+                      if (_carpoolMatchStatus == 'passenger_pending' &&
+                          _carpoolWaitingForOtherConsent) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          strings.carpoolWaitingConsent,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.amber,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                      if (_carpoolMatchStatus == 'driver_pending') ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          strings.carpoolSearchingDriver,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.amber,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
                       if (isDeliveryMode &&
                           generatedDeliveryOtp.isNotEmpty) ...[
                         const SizedBox(height: 6),

@@ -155,6 +155,24 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get myCompletedTrips => 'የተጠናቀቁ ጉዞዎቼ';
   @override
+  String get reportLostItem => 'የጠፋ እቃ ሪፖርት ያድርጉ';
+  @override
+  String get itemCategory => 'የእቃው አይነት';
+  @override
+  String get itemDescription => 'እቃውን ይግለጹ';
+  @override
+  String get lostItemSubmitted => 'ሪፖርቱ ለድጋፍ ተልኳል';
+  @override
+  String get phoneItem => 'ስልክ';
+  @override
+  String get bagItem => 'ቦርሳ';
+  @override
+  String get documentItem => 'ሰነድ';
+  @override
+  String get otherItem => 'ሌላ';
+  @override
+  String get lostItemPrivacyNote => 'ድጋፍ ቡድኑ ግንኙነቱን ያስተባብራል። ስልክ ቁጥር ወይም የግል የመገናኛ መረጃ አያካትቱ።';
+  @override
   String get noTripRecords => 'የጉዞ መዝገብ አልተገኘም።';
   @override
   String get pickup => 'መነሻ';
@@ -188,6 +206,12 @@ class AppLocalizationsAm extends AppLocalizations {
   String get earningsByPaymentMethod => 'ገቢ በክፍያ ዘዴ';
   @override
   String get peakHourEarnings => 'በከፍተኛ ሰዓት የተገኘ ገቢ';
+  @override
+  String get weeklyIncentive => 'ሳምንታዊ የጉዞ ሽልማት';
+  @override
+  String get weeklyIncentiveNotActive => 'ምንም የሳምንት ሽልማት አልነቃም።';
+  @override
+  String get weeklyIncentiveEarned => 'የተገኘ';
   @override
   String get settingsTitle => 'ቅንብሮች';
   @override
@@ -514,4 +538,16 @@ class AppLocalizationsAm extends AppLocalizations {
   String get driverRecordMissing => 'የሹፌሩ መዝገብ አልተገኘም።';
   @override
   String get defaultLocationName => 'ደብረ ማርቆስ';
+
+  @override
+  String get carpoolSharedRide => 'የጋራ ጉዞ';
+
+  @override
+  String get carpoolOtherPickup => 'የሁለተኛው ተሳፋሪ መነሻ';
+
+  @override
+  String get carpoolOtherDropoff => 'የሁለተኛው ተሳፋሪ መድረሻ';
+
+  @override
+  String get carpoolPartnerName => 'ሁለተኛ ተሳፋሪ';
 }

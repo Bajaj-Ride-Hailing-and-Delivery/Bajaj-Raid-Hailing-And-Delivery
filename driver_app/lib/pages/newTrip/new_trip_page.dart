@@ -32,6 +32,8 @@ class NewTripPage extends StatefulWidget {
 }
 
 class _NewTripPageState extends State<NewTripPage> {
+  Timer? _assignedTripTimer;
+  bool _isRefreshingAssignedTrip = false;
   final Completer<GoogleMapController> googleMapCompleterController =
       Completer<GoogleMapController>();
   GoogleMapController? controllerGoogleMap;
@@ -718,7 +720,18 @@ class _NewTripPageState extends State<NewTripPage> {
       return false;
     }
     final result = await ApiService.updateTripStatus(tripId, nextStatus);
-    if (result['statusCode'] == 200) return true;
+    if (result['statusCode'] == 200) {
+      final response = result['data'];
+      final updatedTrip = response is Map ? response['trip'] : null;
+      if (updatedTrip is Map) {
+        final refreshed = TripDetails.fromApi(
+          Map<String, dynamic>.from(updatedTrip),
+        );
+        widget.newTripDetailsInfo?.carpoolPartnerTrip =
+            refreshed.carpoolPartnerTrip;
+      }
+      return true;
+    }
 
     final data = result['data'];
     final error = data is Map
@@ -743,6 +756,58 @@ class _NewTripPageState extends State<NewTripPage> {
       speed: 0.0,
       speedAccuracy: 0.0,
     );
+    _refreshAssignedTrip();
+    _assignedTripTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _refreshAssignedTrip(),
+    );
+  }
+
+  Future<void> _refreshAssignedTrip() async {
+    final tripId = widget.newTripDetailsInfo?.tripID;
+    if (tripId == null || _isRefreshingAssignedTrip) return;
+    _isRefreshingAssignedTrip = true;
+    try {
+      final result = await ApiService.getTripDetailsResult(tripId);
+      if (!mounted) return;
+      if (result['statusCode'] == 403 &&
+          widget.newTripDetailsInfo?.carpoolPartnerTrip != null) {
+        _assignedTripTimer?.cancel();
+        Navigator.of(context).pop();
+        return;
+      }
+      final trip = result['data'];
+      if (result['statusCode'] != 200 || trip is! Map<String, dynamic>) {
+        if (result['statusCode'] != 500) {
+          debugPrint('Assigned trip is no longer available: $result');
+        }
+        return;
+      }
+      if (trip['status'] == 'cancelled') {
+        _assignedTripTimer?.cancel();
+        Navigator.of(context).pop();
+        return;
+      }
+      final refreshed = TripDetails.fromApi(trip);
+      final previousPartner = widget.newTripDetailsInfo?.carpoolPartnerTrip;
+      final nextPartner = refreshed.carpoolPartnerTrip;
+      if (previousPartner?.toString() != nextPartner?.toString()) {
+        setState(() {
+          widget.newTripDetailsInfo?.carpoolPartnerTrip = nextPartner;
+        });
+      }
+    } catch (error) {
+      debugPrint('Assigned trip refresh failed: $error');
+    } finally {
+      _isRefreshingAssignedTrip = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _assignedTripTimer?.cancel();
+    positionStreamNewTripPage?.cancel();
+    super.dispose();
   }
 
   @override
@@ -914,11 +979,66 @@ class _NewTripPageState extends State<NewTripPage> {
                             ],
                           ),
                         ),
+                      if (widget.newTripDetailsInfo?.carpoolPartnerTrip != null)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.amber),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                strings.carpoolSharedRide,
+                                style: const TextStyle(
+                                  color: Colors.amber,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              if (widget.newTripDetailsInfo!
+                                      .carpoolPartnerTrip!['passenger_name'] !=
+                                  null)
+                                Text(
+                                  '${strings.carpoolPartnerName}: ${widget.newTripDetailsInfo!.carpoolPartnerTrip!['passenger_name']}',
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              Text(
+                                '${strings.carpoolOtherPickup}: ${widget.newTripDetailsInfo!.carpoolPartnerTrip!['pickup_landmark_name'] ?? ''}',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              Text(
+                                '${strings.carpoolOtherDropoff}: ${widget.newTripDetailsInfo!.carpoolPartnerTrip!['dropoff_landmark_name'] ?? ''}',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              if ((widget
+                                          .newTripDetailsInfo!
+                                          .carpoolPartnerTrip![
+                                              'passenger_phone']
+                                          ?.toString() ??
+                                      '')
+                                  .isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: () => launchUrl(
+                                    Uri.parse(
+                                      'tel:${widget.newTripDetailsInfo!.carpoolPartnerTrip!['passenger_phone']}',
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.call),
+                                  label: Text(strings.callPassenger),
+                                ),
+                            ],
+                          ),
+                        ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            widget.newTripDetailsInfo!.userName ?? strings.tripParticipant,
+                            widget.newTripDetailsInfo!.userName ??
+                                strings.tripParticipant,
                             style: const TextStyle(
                                 color: Colors.green,
                                 fontSize: 20,

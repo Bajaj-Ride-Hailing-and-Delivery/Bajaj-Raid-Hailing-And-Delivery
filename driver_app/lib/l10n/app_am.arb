@@ -228,5 +228,22 @@
   "allowingLogin": "በመግባት ላይ...",
   "registeringAccount": "መለያዎን በመፍጠር ላይ...",
   "driverRecordMissing": "የሹፌሩ መዝገብ አልተገኘም።",
-  "defaultLocationName": "ደብረ ማርቆስ"
+  "defaultLocationName": "ደብረ ማርቆስ",
+  "carpoolSharedRide": "የጋራ ጉዞ",
+  "carpoolOtherPickup": "የሁለተኛው ተሳፋሪ መነሻ",
+  "carpoolOtherDropoff": "የሁለተኛው ተሳፋሪ መድረሻ",
+  "carpoolPartnerName": "ሁለተኛ ተሳፋሪ",
+  "reportLostItem": "የጠፋ እቃ ሪፖርት ያድርጉ",
+  "itemCategory": "የእቃው አይነት",
+  "itemDescription": "እቃውን ይግለጹ",
+  "lostItemSubmitted": "ሪፖርቱ ለድጋፍ ተልኳል",
+  "phoneItem": "ስልክ",
+  "bagItem": "ቦርሳ",
+  "documentItem": "ሰነድ",
+  "otherItem": "ሌላ",
+  "lostItemPrivacyNote": "ድጋፍ ቡድኑ ግንኙነቱን ያስተባብራል። ስልክ ቁጥር ወይም የግል የመገናኛ መረጃ አያካትቱ።",
+  "myLocation": "የእኔ አካባቢ",
+  "weeklyIncentive": "ሳምንታዊ የጉዞ ሽልማት",
+  "weeklyIncentiveNotActive": "ምንም የሳምንት ሽልማት አልነቃም።",
+  "weeklyIncentiveEarned": "የተገኘ"
 }

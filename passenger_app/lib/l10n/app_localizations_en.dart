@@ -189,6 +189,25 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get schedule => 'Schedule';
   @override
+  String get reportLostItem => 'Report a lost item';
+  @override
+  String get itemCategory => 'Item category';
+  @override
+  String get itemDescription => 'Describe the item';
+  @override
+  String get lostItemSubmitted => 'Report sent to support';
+  @override
+  String get phoneItem => 'Phone';
+  @override
+  String get bagItem => 'Bag';
+  @override
+  String get documentItem => 'Document';
+  @override
+  String get otherItem => 'Other';
+  @override
+  String get lostItemPrivacyNote =>
+      'Support will help coordinate. Do not include phone numbers or private contact details.';
+  @override
   String get change => 'Change';
   @override
   String get findDriver => 'Find driver';
@@ -217,8 +236,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get saveDestination => 'Save current destination';
   @override
-  String get selectDestinationFirst =>
-      'Select a destination before saving it.';
+  String get selectDestinationFirst => 'Select a destination before saving it.';
   @override
   String get enterNickname => 'Enter a nickname for this location.';
   @override
@@ -257,6 +275,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletCreditEntry => 'Wallet credit';
   @override
   String get referralCodePrompt => 'Have a referral code?';
+  @override
+  String get promoCodeHint => 'Promo code (optional)';
+  @override
+  String get promoDiscountApplied => 'Promo discount applied';
+  @override
+  String get loyaltyRewards => 'Passenger loyalty';
+  @override
+  String get loyaltyEarnedThisMonth => 'Earned this month';
+  @override
+  String get loyaltyProgramDisabled =>
+      'Loyalty rewards are not currently active.';
+  @override
+  String get couldNotLoadLoyalty => 'Could not load loyalty reward details.';
   @override
   String get applyCode => 'Apply code';
   @override
@@ -313,7 +344,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tripCancelled => 'The trip was cancelled.';
   @override
-  String get fareAdjustmentIncomplete => 'Fare adjustment details are incomplete.';
+  String get fareAdjustmentIncomplete =>
+      'Fare adjustment details are incomplete.';
   @override
   String get fareAdjustmentCouldNotBeSaved =>
       'Fare adjustment could not be saved.';
@@ -459,4 +491,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enterEmailAddress => 'Enter your email address';
   @override
   String get enterPhoneNumber => 'Enter your phone number';
+
+  @override
+  String get carpoolOptInTitle => 'Share my ride';
+
+  @override
+  String get carpoolOptInDescription =>
+      'Match with one other rider when both stops are within 1 km and pickup times are within 15 minutes. Your fare stays the same.';
+
+  @override
+  String get carpoolProposalTitle => 'Share this ride?';
+
+  @override
+  String get carpoolProposalMessage =>
+      "Another passenger's pickup and drop-off are nearby. Both riders must agree; your fare will not be discounted.";
+
+  @override
+  String get carpoolAccept => 'Join shared ride';
+
+  @override
+  String get carpoolDecline => 'Continue solo';
+
+  @override
+  String get carpoolWaitingConsent =>
+      'Waiting for the other passenger to agree to share.';
+
+  @override
+  String get carpoolSearchingDriver =>
+      'Both passengers agreed. Finding a driver for your shared ride.';
 }

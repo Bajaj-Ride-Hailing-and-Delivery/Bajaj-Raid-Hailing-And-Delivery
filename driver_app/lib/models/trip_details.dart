@@ -18,6 +18,7 @@ class TripDetails {
   String? packageNote;
   String? deliveryOtp;
   String? paymentMethod;
+  Map<String, dynamic>? carpoolPartnerTrip;
 
   TripDetails({
     this.tripID,
@@ -32,9 +33,12 @@ class TripDetails {
     this.packageNote,
     this.deliveryOtp,
     this.paymentMethod,
+    this.carpoolPartnerTrip,
   });
 
   factory TripDetails.fromApi(Map<String, dynamic> trip) {
+    final match = trip['carpool_match'];
+    final partnerTrip = match is Map ? match['partner_trip'] : null;
     return TripDetails(
       tripID: trip['id']?.toString(),
       pickUpLatLng: LatLng(
@@ -54,6 +58,8 @@ class TripDetails {
       packageNote: trip['package_note']?.toString(),
       deliveryOtp: trip['delivery_code']?.toString(),
       paymentMethod: trip['payment_method']?.toString() ?? 'cash',
+      carpoolPartnerTrip:
+          partnerTrip is Map ? Map<String, dynamic>.from(partnerTrip) : null,
     );
   }
 }

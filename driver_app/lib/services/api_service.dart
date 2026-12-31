@@ -63,7 +63,9 @@ class ApiService {
             tokens['refresh'] is! String) {
           return {
             'statusCode': 502,
-            'data': {'error': 'Backend response did not include valid session tokens.'}
+            'data': {
+              'error': 'Backend response did not include valid session tokens.'
+            }
           };
         }
         await setToken(tokens['access'] as String);
@@ -508,6 +510,26 @@ class ApiService {
     return data;
   }
 
+  static Future<Map<String, dynamic>> getTripDetailsResult(
+      String tripId) async {
+    try {
+      final headers = await _authHeaders();
+      final response = await http
+          .get(Uri.parse('$baseUrl/trips/$tripId/'), headers: headers)
+          .timeout(const Duration(seconds: 20));
+      final data = jsonDecode(response.body);
+      return {
+        'statusCode': response.statusCode,
+        'data': data,
+      };
+    } catch (error) {
+      return {
+        'statusCode': 500,
+        'data': {'error': 'Trip refresh failed: $error'},
+      };
+    }
+  }
+
   static Future<List<dynamic>> getTripHistory() async {
     final headers = await _authHeaders();
     final response = await http
@@ -521,6 +543,29 @@ class ApiService {
       throw const FormatException('Trip history response is invalid.');
     }
     return data;
+  }
+
+  static Future<Map<String, dynamic>> createLostAndFoundReport({
+    required String tripId,
+    required String category,
+    required String description,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/trips/lost-and-found/'),
+          headers: headers,
+          body: jsonEncode({
+            'trip_id': tripId,
+            'category': category,
+            'description': description,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body),
+    };
   }
 
   // ── Earnings ──────────────────────────────────────────────────────────────

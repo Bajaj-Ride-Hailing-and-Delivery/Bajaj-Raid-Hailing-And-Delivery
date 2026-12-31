@@ -136,6 +136,17 @@ class _NotificationDialogState extends State<NotificationDialog> {
       return;
     }
 
+    final responseData = response['data'];
+    final acceptedTrip = responseData is Map ? responseData['trip'] : null;
+    if (acceptedTrip is Map) {
+      final match = acceptedTrip['carpool_match'];
+      final partnerTrip = match is Map ? match['partner_trip'] : null;
+      if (partnerTrip is Map && widget.tripDetailsInfo != null) {
+        widget.tripDetailsInfo!.carpoolPartnerTrip =
+            Map<String, dynamic>.from(partnerTrip);
+      }
+    }
+
     timer?.cancel();
     unawaited(_stopAlertSound());
     Navigator.of(context).pop(true);
@@ -228,6 +239,41 @@ class _NotificationDialogState extends State<NotificationDialog> {
                         ),
                     ],
                   ),
+                ),
+              ),
+
+            const SizedBox(height: 12.0),
+
+            if (widget.tripDetailsInfo?.carpoolPartnerTrip != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.carpoolSharedRide,
+                      style: TextStyle(
+                        color: Colors.amber.shade900,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${l10n.carpoolOtherPickup}: ${widget.tripDetailsInfo!.carpoolPartnerTrip!['pickup_landmark_name'] ?? ''}',
+                      style: const TextStyle(color: Colors.black87),
+                    ),
+                    Text(
+                      '${l10n.carpoolOtherDropoff}: ${widget.tripDetailsInfo!.carpoolPartnerTrip!['dropoff_landmark_name'] ?? ''}',
+                      style: const TextStyle(color: Colors.black87),
+                    ),
+                  ],
                 ),
               ),
 

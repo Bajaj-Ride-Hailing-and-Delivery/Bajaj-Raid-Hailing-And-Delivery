@@ -2,10 +2,11 @@ from math import asin, cos, radians, sin, sqrt
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 from django.utils import timezone
 
 from notifications.fcm_service import fcm_service
-from trips.models import Trip
+from trips.models import CarpoolMatch, Trip
 from users.models import DriverProfile
 
 
@@ -27,6 +28,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.now()
+        CarpoolMatch.objects.filter(
+            status='passenger_pending',
+            created_at__lte=now - timedelta(minutes=5),
+        ).update(status='expired', updated_at=now)
         notification_start = now + timedelta(minutes=15)
         notification_end = now + timedelta(minutes=30)
         nearby_drivers = list(
@@ -44,7 +49,13 @@ class Command(BaseCommand):
             scheduled_driver_notified_at__isnull=True,
             scheduled_for__gt=notification_start,
             scheduled_for__lte=notification_end,
-        )
+        ).exclude(
+            Q(carpool_matches_a__status='passenger_pending')
+            | Q(carpool_matches_b__status__in=[
+                'passenger_pending',
+                'driver_pending',
+            ])
+        ).distinct()
         for trip in trips_to_notify:
             scheduled_time = timezone.localtime(trip.scheduled_for).strftime('%H:%M')
             delivered = False

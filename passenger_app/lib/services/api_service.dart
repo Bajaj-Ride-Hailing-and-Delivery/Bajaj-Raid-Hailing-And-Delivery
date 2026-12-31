@@ -294,7 +294,9 @@ class ApiService {
     String? recipientName,
     String? recipientPhone,
     String? scheduledFor,
+    String? promoCode,
     bool insuranceOpted = false,
+    bool carpoolOptIn = false,
     String paymentMethod = 'cash',
     double? bidAmount,
   }) async {
@@ -317,8 +319,11 @@ class ApiService {
               if (recipientPhone != null) 'recipient_phone': recipientPhone,
               'payment_method': paymentMethod,
               'insurance_opted': insuranceOpted,
+              'carpool_opt_in': carpoolOptIn,
               if (bidAmount != null) 'bid_amount_etb': bidAmount,
               if (scheduledFor != null) 'scheduled_for': scheduledFor,
+              if (promoCode != null && promoCode.trim().isNotEmpty)
+                'promo_code': promoCode.trim().toUpperCase(),
             }),
           )
           .timeout(const Duration(seconds: 60));
@@ -347,6 +352,30 @@ class ApiService {
       throw const FormatException('Trip status response is invalid.');
     }
     return data;
+  }
+
+  static Future<Map<String, dynamic>> respondToCarpoolMatch({
+    required String matchId,
+    required bool accept,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/trips/carpool/$matchId/response/'),
+            headers: await _authHeaders(),
+            body: jsonEncode({'accept': accept}),
+          )
+          .timeout(const Duration(seconds: 30));
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body),
+      };
+    } catch (error) {
+      return {
+        'statusCode': 500,
+        'data': {'error': 'Carpool response failed: $error'},
+      };
+    }
   }
 
   static Future<Map<String, dynamic>> confirmTripPayment(
@@ -515,6 +544,29 @@ class ApiService {
     };
   }
 
+  static Future<Map<String, dynamic>> createLostAndFoundReport({
+    required String tripId,
+    required String category,
+    required String description,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/trips/lost-and-found/'),
+          headers: headers,
+          body: jsonEncode({
+            'trip_id': tripId,
+            'category': category,
+            'description': description,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body),
+    };
+  }
+
   static Future<Map<String, dynamic>> getFavorites() async {
     final headers = await _authHeaders();
     final response = await http
@@ -591,6 +643,24 @@ class ApiService {
       'statusCode': response.statusCode,
       'data': jsonDecode(response.body)
     };
+  }
+
+  static Future<Map<String, dynamic>> getPassengerRewardStatus() async {
+    try {
+      final headers = await _authHeaders();
+      final response = await http
+          .get(Uri.parse('$baseUrl/trips/rewards/status/'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      return {
+        'statusCode': response.statusCode,
+        'data': jsonDecode(response.body),
+      };
+    } catch (error) {
+      return {
+        'statusCode': 500,
+        'data': {'error': 'Could not load loyalty rewards: $error'},
+      };
+    }
   }
 
   static Future<List<dynamic>> getTripChat(String tripId) async {

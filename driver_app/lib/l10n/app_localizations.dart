@@ -272,6 +272,15 @@ abstract class AppLocalizations {
   String get tripsTab;
   String get profileTab;
   String get myCompletedTrips;
+  String get reportLostItem;
+  String get itemCategory;
+  String get itemDescription;
+  String get lostItemSubmitted;
+  String get phoneItem;
+  String get bagItem;
+  String get documentItem;
+  String get otherItem;
+  String get lostItemPrivacyNote;
   String get noTripRecords;
   String get pickup;
   String get destination;
@@ -289,6 +298,9 @@ abstract class AppLocalizations {
   String get lastThirtyDays;
   String get earningsByPaymentMethod;
   String get peakHourEarnings;
+  String get weeklyIncentive;
+  String get weeklyIncentiveNotActive;
+  String get weeklyIncentiveEarned;
   String get settingsTitle;
   String get preferences;
   String get dispatchNavigation;
@@ -443,6 +455,10 @@ abstract class AppLocalizations {
   String get registeringAccount;
   String get driverRecordMissing;
   String get defaultLocationName;
+  String get carpoolSharedRide;
+  String get carpoolOtherPickup;
+  String get carpoolOtherDropoff;
+  String get carpoolPartnerName;
 }
 
 class _AppLocalizationsDelegate

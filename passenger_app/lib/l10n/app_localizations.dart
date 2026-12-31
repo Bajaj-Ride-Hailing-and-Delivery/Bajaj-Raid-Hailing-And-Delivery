@@ -298,6 +298,15 @@ abstract class AppLocalizations {
   String get bookForNow;
   String get scheduledFor;
   String get schedule;
+  String get reportLostItem;
+  String get itemCategory;
+  String get itemDescription;
+  String get lostItemSubmitted;
+  String get phoneItem;
+  String get bagItem;
+  String get documentItem;
+  String get otherItem;
+  String get lostItemPrivacyNote;
   String get change;
   String get findDriver;
   String get searchingDrivers;
@@ -331,6 +340,12 @@ abstract class AppLocalizations {
   String get recentWalletActivity;
   String get walletCreditEntry;
   String get referralCodePrompt;
+  String get promoCodeHint;
+  String get promoDiscountApplied;
+  String get loyaltyRewards;
+  String get loyaltyEarnedThisMonth;
+  String get loyaltyProgramDisabled;
+  String get couldNotLoadLoyalty;
   String get applyCode;
   String get referralCodeApplied;
   String get couldNotLoadReferral;
@@ -428,6 +443,14 @@ abstract class AppLocalizations {
   String get enterFullName;
   String get enterEmailAddress;
   String get enterPhoneNumber;
+  String get carpoolOptInTitle;
+  String get carpoolOptInDescription;
+  String get carpoolProposalTitle;
+  String get carpoolProposalMessage;
+  String get carpoolAccept;
+  String get carpoolDecline;
+  String get carpoolWaitingConsent;
+  String get carpoolSearchingDriver;
 }
 
 class _AppLocalizationsDelegate

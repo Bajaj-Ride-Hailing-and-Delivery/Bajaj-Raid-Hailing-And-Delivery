@@ -6,6 +6,33 @@ GitHub Actions has a successful APK-release run for commit
 current uncommitted workspace changes or Firebase Rules Emulator tests.
 Production Firebase and real-device workflows remain unverified.
 
+## User-selected enhancements 1–19
+
+These are the current statuses for the separately selected enhancement list;
+the older 1–21 roadmap below remains as historical project context.
+
+| # | Feature | Current status |
+|---|---|---|
+| 1 | CSV exports for trips, driver earnings, and revenue | Implemented with date filters, admin authorization, formula-safe values, and tests. Earnings use the current 10% commission estimate; “paid” revenue still reflects passenger-confirmed payment, not a payment provider settlement. |
+| 2 | SMS notifications | Not integrated: provider account and credentials are still required. |
+| 3 | Payment integration | Not integrated: official merchant API access and credentials are still required. Existing in-app payment confirmation is not provider verification. |
+| 4 | Push notifications | Existing FCM code is used for trip/chat/scheduled notices; SOS now sends best-effort app notifications to the other trip participant and active admin accounts. Live delivery was not verified in this workspace. |
+| 5 | Activity audit log | Implemented with an admin feed and mutation/export events. |
+| 6 | RBAC | Implemented with permission-specific API checks, predefined Django groups, and a migration assigning existing `role=admin` users to `Full Admin`. |
+| 7 | Driver performance analytics | Implemented as a fleet-authorized API and admin table using completed/cancelled trips, completion rate, ratings, and recorded wallet/commission totals. |
+| 8 | Scheduled rides | Existing flow retained; dispatch and notification deduplication tests pass. |
+| 9 | Ride sharing / carpooling | Implemented as an opt-in, two-trip match: both pickup and drop-off must be within 1 km, pickup times within 15 minutes, both passengers and the driver must accept, and each passenger keeps the full fare. The backend synchronizes assignment/status/completion, handles decline/expiry/cancellation, and limits partner contact details to the assigned driver. Passenger and driver apps display the proposal and shared route in English and Amharic. Focused backend tests pass; live delivery and device UI testing remain deployment checks. |
+| 10 | Promo codes | Existing source implementation retained; focused reward tests pass. |
+| 11 | Emergency SOS enhancements | Implemented coordinate validation, best-effort push to trip counterpart/admins, an admin safety queue, resolution tracking, and audit events. The app explicitly does not claim to contact emergency services. |
+| 12 | Driver incentives | Existing configurable weekly incentive implementation retained; focused reward tests pass. |
+| 13 | Passenger loyalty | Existing configurable loyalty credit implementation retained; focused reward tests pass. |
+| 14 | Visible English/Amharic switch | Present in passenger drawer and driver settings/profile; this change adds matching English/Amharic lost-item labels. Localization getter parity was checked. |
+| 15 | Weather-based pricing | Excluded. |
+| 16 | AI route optimization | Future work. |
+| 17 | Carbon footprint | Excluded. |
+| 18 | Corporate accounts | Future work. |
+| 19 | Lost and found | Implemented with trip-participant reports, a safety-staff queue, status updates, audit events, and mobile trip-history entry points. Reporter contact details are not exposed to the other participant. |
+
 ## Feature status
 
 | Step | Feature | Current status |
@@ -30,9 +57,21 @@ Production Firebase and real-device workflows remain unverified.
 | 18 | Trip protection | Disabled pending insurer approval. Django now rejects API requests that opt in, so no unapproved protection fee is charged. |
 | 19 | Vehicle maintenance reminders | Driver can edit oil-change, inspection, and insurance dates. The daily command sends one oil reminder after 90 days since the recorded change and inspection/insurance reminders 7 days before expiry. The oil reminder advises following the vehicle manual. |
 | 20 | A* comparison | A* router and comparison endpoint/tests exist. |
+| 21 | Promo codes, passenger loyalty, and driver incentives | Source implementation added: capped percentage promo codes with admin management and passenger entry; configurable loyalty wallet credits and weekly paid-trip driver milestones with admin settings and budget limits. All reward programs default to inactive. Passenger/driver screens show loyalty and incentive status. Payment remains the existing manual passenger confirmation, not provider-verified settlement. Six focused Django reward tests pass. |
 
 ## Verification completed
 
+- Current enhancement work: 24 focused Django tests passed across report
+  exports/audit, RBAC, rewards, SOS, driver performance, and lost-and-found.
+  The SOS tests were rerun after tightening notification recipients; all 4
+  passed. The two scheduled-ride regression tests also passed, and
+  `makemigrations --check --dry-run` reports no model drift.
+- Targeted ESLint passed for the new SOS and lost-and-found admin pages, driver
+  performance page, sidebar, and API client. Full TypeScript checking still
+  fails only at the existing `src/app/page.tsx:383` translation-key type error.
+- Passenger and driver English/Amharic localization getter keys match. Changed
+  Dart files were formatted, but no Flutter build/analyzer was run under the
+  low-RAM constraint.
 - Django backend suite: **46 tests passed** using a temporary SQLite test database because local PostgreSQL is not running.
 - Django `check`: passed; migration consistency check reports no model changes.
 - Focused referral-wallet booking/refund and scheduled-notice tests passed, including notice deduplication.
@@ -49,6 +88,9 @@ Production Firebase and real-device workflows remain unverified.
   settings sources and focused tests analyze without issues.
 - Django rejects `insurance_opted=true` until coverage is approved; the scheduled-trip regression test verifies the opt-in is rejected.
 - No local emulator, build, test, or analyzer has been run since the user's low-RAM instruction. The recent Firebase rules, stale-location filtering, and localization changes are source-reviewed only and still need CI/device verification before release.
+- The focused reward test module passes 6 tests on an in-memory SQLite database, and Django reports no model/migration drift. The Firebase Admin key is absent locally, so startup logs show its expected initialization warning; tests do not require Firebase delivery.
+- Targeted ESLint passes for the new admin page, its sidebar, and API client. Full TypeScript checking still reports a type error in the existing `src/app/page.tsx`; the reward page and sidebar produced no TypeScript diagnostics. Mobile Flutter builds/analyzers remain unrun per the low-RAM constraint.
+- No reward migrations have been applied to production; deploy only after review and approval.
 - A prior source-only consistency check for driver localization passed with matching English/Amharic keys, every key declared and implemented, no unresolved `strings.*` getters, and no localized getters inside `const Text` widgets. Later source additions have not been run through a build or analyzer.
 - The OTP screens in both mobile apps now obtain `AppLocalizations` inside `verifyOTP` as well as `build`, avoiding the known callback-scope compile issue. This fix has not been compiled locally.
 - The replacement Firebase Admin credential now initializes successfully in the live Render startup logs. Live FCM delivery to a physical or test device remains unverified.

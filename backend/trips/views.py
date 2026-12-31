@@ -6,29 +6,146 @@ from django.db import transaction
 from django.db.models import Sum, Count, Q, Avg
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from datetime import timedelta
 from decimal import Decimal
+from math import asin, cos, radians, sin, sqrt
+from uuid import UUID
 
 from .models import (
+    ActivityAuditLog,
+    CarpoolMatch,
     CancellationLog,
     ChatMessage,
     EmergencyAlert,
+    DriverIncentiveAward,
+    LostAndFoundReport,
+    PromoCode,
     Rating,
+    RewardSettings,
     Tariff,
     Trip,
     TripStateLog,
 )
-from .serializers import TariffSerializer, TripSerializer, TripCreateInputSerializer, RatingSerializer, CancellationLogSerializer
+from .audit import record_activity
+from .serializers import (
+    CancellationLogSerializer,
+    PromoCodeSerializer,
+    RatingSerializer,
+    RewardSettingsSerializer,
+    TariffSerializer,
+    TripCreateInputSerializer,
+    TripSerializer,
+)
 from users.models import DriverProfile, User, WalletTransaction
 from users.permissions import (
-    IsAdminRole,
+    CanManageDriverFleet,
+    CanManageFinancialSettings,
+    CanManageSafetyCases,
+    CanViewAuditLog,
+    CanViewOperationalData,
+    CanViewReports,
+    has_admin_permission,
     IsDriverRole,
     IsNotTemporarilyBlocked,
     IsPassengerRole,
 )
+from notifications.fcm_service import fcm_service
 from gis_routing.models import Landmark
 from gis_routing.routing_engine import DijkstraRouter
-from notifications.fcm_service import fcm_service
+from .rewards import (
+    apply_paid_trip_rewards,
+    get_driver_incentive_progress,
+    prepare_promo_code,
+    release_promo_for_trip,
+    reserve_promo_code,
+)
+
+
+CARPOOL_ACTIVE_STATUSES = (
+    'passenger_pending',
+    'driver_pending',
+    'confirmed',
+)
+CARPOOL_MAX_DISTANCE_KM = 1.0
+CARPOOL_MAX_PICKUP_TIME_DIFFERENCE = timedelta(minutes=15)
+CARPOOL_PASSENGER_CONSENT_TIMEOUT = timedelta(minutes=5)
+
+
+def _distance_km(lat1, lon1, lat2, lon2):
+    earth_radius_km = 6371.0
+    lat_delta = radians(lat2 - lat1)
+    lon_delta = radians(lon2 - lon1)
+    haversine = (
+        sin(lat_delta / 2) ** 2
+        + cos(radians(lat1))
+        * cos(radians(lat2))
+        * sin(lon_delta / 2) ** 2
+    )
+    return 2 * earth_radius_km * asin(sqrt(haversine))
+
+
+def _expire_pending_carpool_matches():
+    now = timezone.now()
+    return CarpoolMatch.objects.filter(
+        status='passenger_pending',
+        created_at__lte=now - CARPOOL_PASSENGER_CONSENT_TIMEOUT,
+    ).update(status='expired', updated_at=now)
+
+
+def _create_carpool_match(trip):
+    if trip.trip_type != 'ride' or not trip.carpool_opt_in:
+        return None
+
+    _expire_pending_carpool_matches()
+    current_time = trip.scheduled_for or trip.created_at
+    candidates = Trip.objects.select_for_update().filter(
+        status='requested',
+        trip_type='ride',
+        carpool_opt_in=True,
+    ).exclude(id=trip.id).order_by('-created_at')[:50]
+    for candidate in candidates:
+        candidate_time = candidate.scheduled_for or candidate.created_at
+        if abs(current_time - candidate_time) > CARPOOL_MAX_PICKUP_TIME_DIFFERENCE:
+            continue
+        if (
+            _distance_km(
+                trip.pickup_latitude,
+                trip.pickup_longitude,
+                candidate.pickup_latitude,
+                candidate.pickup_longitude,
+            ) > CARPOOL_MAX_DISTANCE_KM
+            or _distance_km(
+                trip.dropoff_latitude,
+                trip.dropoff_longitude,
+                candidate.dropoff_latitude,
+                candidate.dropoff_longitude,
+            ) > CARPOOL_MAX_DISTANCE_KM
+        ):
+            continue
+
+        match_filter = (
+            Q(trip_a=trip) | Q(trip_b=trip)
+            | Q(trip_a=candidate) | Q(trip_b=candidate)
+        )
+        if CarpoolMatch.objects.filter(
+            match_filter,
+            status__in=CARPOOL_ACTIVE_STATUSES,
+        ).exists():
+            continue
+        if CarpoolMatch.objects.filter(
+            Q(trip_a=trip, trip_b=candidate)
+            | Q(trip_a=candidate, trip_b=trip)
+        ).exists():
+            continue
+
+        return CarpoolMatch.objects.create(
+            trip_a=trip,
+            trip_b=candidate,
+            status='passenger_pending',
+        )
+    return None
+
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsPassengerRole, IsNotTemporarilyBlocked])
@@ -62,6 +179,21 @@ def create_trip_request(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+    full_fare = Decimal(str(
+        bid_amount if bid_amount is not None else route_data['fare_etb'],
+    )).quantize(Decimal('0.01'))
+    try:
+        promo, promo_discount, promo_reserved_until = prepare_promo_code(
+            passenger=passenger,
+            code=data.get('promo_code'),
+            trip_type=data['trip_type'],
+            fare_etb=full_fare,
+            scheduled_for=data.get('scheduled_for'),
+        )
+    except ValueError as error:
+        return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+    payable_before_wallet = max(full_fare - promo_discount, Decimal('0.00'))
+
     trip = Trip.objects.create(
         passenger=passenger,
         trip_type=data['trip_type'],
@@ -74,12 +206,15 @@ def create_trip_request(request):
         distance_km=route_data['distance_km'],
         estimated_duration_minutes=route_data['duration_minutes'],
         fare_estimate_etb=route_data['fare_etb'],
-        fare_amount_etb=bid_amount if bid_amount is not None else route_data['fare_etb'],
+        fare_amount_etb=float(full_fare),
         bid_amount_etb=bid_amount,
         surge_multiplier=route_data['surge_multiplier'],
+        promo_code_applied=promo.code if promo else '',
+        promo_discount_applied_etb=float(promo_discount),
         payment_method=data['payment_method'],
         scheduled_for=data.get('scheduled_for'),
         is_scheduled=data.get('scheduled_for') is not None,
+        carpool_opt_in=data['carpool_opt_in'],
         insurance_opted=data['insurance_opted'],
         recipient_name=data.get('recipient_name'),
         recipient_phone=data.get('recipient_phone'),
@@ -90,8 +225,14 @@ def create_trip_request(request):
         trip.fare_amount_etb += trip.insurance_fee_etb
         trip.save(update_fields=['fare_estimate_etb', 'fare_amount_etb'])
 
-    full_fare = Decimal(str(trip.fare_amount_etb)).quantize(Decimal('0.01'))
-    wallet_credit = min(passenger.wallet_balance_etb, full_fare)
+    reserve_promo_code(
+        promo=promo,
+        passenger=passenger,
+        trip=trip,
+        discount=promo_discount,
+        reserved_until=promo_reserved_until,
+    )
+    wallet_credit = min(passenger.wallet_balance_etb, payable_before_wallet)
     if wallet_credit > 0:
         passenger.wallet_balance_etb -= wallet_credit
         passenger.save(update_fields=['wallet_balance_etb'])
@@ -103,7 +244,7 @@ def create_trip_request(request):
             idempotency_key=f'trip:{trip.id}:wallet-credit',
         )
     trip.wallet_credit_applied_etb = float(wallet_credit)
-    trip.passenger_payable_etb = float(full_fare - wallet_credit)
+    trip.passenger_payable_etb = float(payable_before_wallet - wallet_credit)
     trip.save(update_fields=[
         'wallet_credit_applied_etb',
         'passenger_payable_etb',
@@ -114,6 +255,22 @@ def create_trip_request(request):
         trip.save()
 
     TripStateLog.objects.create(trip=trip, status='requested', note=f'Trip created by passenger {passenger.full_name}')
+    carpool_match = _create_carpool_match(trip)
+    if carpool_match:
+        record_activity(
+            request,
+            action='carpool.match_proposed',
+            object_type='carpool_match',
+            object_id=carpool_match.id,
+            metadata={'trip_ids': [str(carpool_match.trip_a_id), str(carpool_match.trip_b_id)]},
+        )
+    record_activity(
+        request,
+        action='trip.requested',
+        object_type='trip',
+        object_id=trip.id,
+        metadata={'trip_type': trip.trip_type},
+    )
 
     return Response({
         'message': 'Trip requested successfully.',
@@ -133,10 +290,19 @@ def available_trips_feed(request):
     if driver.status != 'approved':
         return Response({'error': 'Unapproved or rejected driver accounts cannot access available trip feed.'}, status=status.HTTP_403_FORBIDDEN)
 
+    _expire_pending_carpool_matches()
     requested_trips = Trip.objects.filter(
         status='requested',
         is_scheduled=False,
-    ).select_related('passenger', 'driver', 'driver__user').order_by('-created_at')
+    ).exclude(
+        Q(carpool_matches_a__status='passenger_pending')
+        | Q(carpool_matches_b__status='passenger_pending')
+        | Q(carpool_matches_b__status='driver_pending')
+    ).select_related(
+        'passenger',
+        'driver',
+        'driver__user',
+    ).distinct().order_by('-created_at')
     serializer = TripSerializer(requested_trips, many=True, context={'request': request})
     return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -145,6 +311,7 @@ def available_trips_feed(request):
 @permission_classes([IsAuthenticated])
 def get_trip_details(request, trip_id):
     """Returns a trip only to its passenger, assigned driver, or an administrator."""
+    _expire_pending_carpool_matches()
     trip = get_object_or_404(
         Trip.objects.select_related('passenger', 'driver', 'driver__user'),
         id=trip_id,
@@ -152,7 +319,7 @@ def get_trip_details(request, trip_id):
     user = request.user
     is_passenger = trip.passenger_id == user.id
     is_driver = trip.driver_id and trip.driver.user_id == user.id
-    is_admin = getattr(user, 'role', None) == 'admin' or user.is_staff
+    is_admin = has_admin_permission(user, 'trips.view_operational_data')
     if not (is_passenger or is_driver or is_admin):
         return Response(
             {'error': 'Unauthorized. You cannot view this trip.'},
@@ -162,6 +329,73 @@ def get_trip_details(request, trip_id):
         TripSerializer(trip, context={'request': request}).data,
         status=status.HTTP_200_OK,
     )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsPassengerRole])
+@transaction.atomic
+def respond_to_carpool_match(request, match_id):
+    accept = request.data.get('accept')
+    if not isinstance(accept, bool):
+        return Response({'error': 'accept must be true or false.'}, status=400)
+
+    _expire_pending_carpool_matches()
+    match = CarpoolMatch.objects.select_for_update().select_related(
+        'trip_a',
+        'trip_a__passenger',
+        'trip_b',
+        'trip_b__passenger',
+    ).filter(id=match_id).first()
+    if match is None:
+        return Response({'error': 'Carpool match not found.'}, status=404)
+    if request.user.id not in (match.trip_a.passenger_id, match.trip_b.passenger_id):
+        return Response({'error': 'Carpool match not found.'}, status=404)
+    if match.status != 'passenger_pending':
+        return Response(
+            {
+                'error': 'This carpool proposal is no longer waiting for consent.',
+                'status': match.status,
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    is_trip_a_passenger = request.user.id == match.trip_a.passenger_id
+    response_field = (
+        'passenger_a_accepted_at'
+        if is_trip_a_passenger
+        else 'passenger_b_accepted_at'
+    )
+    if getattr(match, response_field) is not None:
+        return Response(
+            {'error': 'A response has already been recorded.', 'status': match.status},
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    if not accept:
+        match.status = 'declined'
+    else:
+        setattr(match, response_field, timezone.now())
+        if match.passenger_a_accepted_at and match.passenger_b_accepted_at:
+            match.status = 'driver_pending'
+    match.save(update_fields=[
+        'status',
+        'passenger_a_accepted_at',
+        'passenger_b_accepted_at',
+        'updated_at',
+    ])
+    record_activity(
+        request,
+        action='carpool.passenger_responded',
+        object_type='carpool_match',
+        object_id=match.id,
+        metadata={'accepted': accept, 'status': match.status},
+    )
+    return Response({
+        'match_id': str(match.id),
+        'status': match.status,
+        'passenger_a_accepted': bool(match.passenger_a_accepted_at),
+        'passenger_b_accepted': bool(match.passenger_b_accepted_at),
+    }, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -188,8 +422,13 @@ def confirm_trip_payment(request, trip_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     if trip.payment_status == 'paid':
+        rewards = apply_paid_trip_rewards(trip)
         return Response(
-            {'message': 'Payment was already confirmed.', 'payment_status': 'paid'},
+            {
+                'message': 'Payment was already confirmed.',
+                'payment_status': 'paid',
+                'rewards': rewards,
+            },
             status=status.HTTP_200_OK,
         )
     if request.data.get('payment_method', trip.payment_method) != trip.payment_method:
@@ -200,6 +439,14 @@ def confirm_trip_payment(request, trip_id):
 
     trip.payment_status = 'paid'
     trip.save(update_fields=['payment_status', 'updated_at'])
+    record_activity(
+        request,
+        action='trip.payment_confirmed',
+        object_type='trip',
+        object_id=trip.id,
+        metadata={'payment_method': trip.payment_method},
+    )
+    rewards = apply_paid_trip_rewards(trip)
     return Response(
         {
             'message': 'Passenger payment confirmation recorded.',
@@ -207,6 +454,7 @@ def confirm_trip_payment(request, trip_id):
             'payment_method': trip.payment_method,
             'wallet_credit_applied_etb': trip.wallet_credit_applied_etb,
             'passenger_payable_etb': trip.passenger_payable_etb,
+            'rewards': rewards,
         },
         status=status.HTTP_200_OK,
     )
@@ -229,11 +477,84 @@ def accept_trip(request, trip_id):
         return Response({'error': 'Unapproved or rejected driver accounts cannot accept trips.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        # Select for update to prevent two drivers from accepting concurrently
-        trip = Trip.objects.select_for_update().get(id=trip_id)
+        trip = Trip.objects.get(id=trip_id)
     except Trip.DoesNotExist:
         return Response({'error': 'Trip not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+    if trip.status != 'requested':
+        return Response({'error': 'Trip is no longer available.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    active_carpool_match = CarpoolMatch.objects.select_for_update().filter(
+        Q(trip_a=trip) | Q(trip_b=trip),
+        status__in=CARPOOL_ACTIVE_STATUSES,
+    ).first()
+    if active_carpool_match and active_carpool_match.status != 'driver_pending':
+        return Response(
+            {'error': 'Both passengers must consent before the shared ride is dispatched.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    if active_carpool_match and trip.id == active_carpool_match.trip_b_id:
+        return Response(
+            {'error': 'Accept the shared request through its primary trip.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    carpool_match = active_carpool_match
+    if carpool_match:
+        paired_trips = list(
+            Trip.objects.select_for_update()
+            .filter(id__in=[carpool_match.trip_a_id, carpool_match.trip_b_id])
+            .order_by('id')
+        )
+        if len(paired_trips) != 2 or any(
+            paired_trip.status != 'requested' or paired_trip.driver_id
+            for paired_trip in paired_trips
+        ):
+            return Response(
+                {'error': 'The shared ride is no longer available.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        trip = next(item for item in paired_trips if item.id == trip.id)
+        for paired_trip in paired_trips:
+            paired_trip.driver = driver
+            paired_trip.status = 'accepted'
+            paired_trip.save(update_fields=['driver', 'status', 'updated_at'])
+            TripStateLog.objects.create(
+                trip=paired_trip,
+                status='accepted',
+                note=f'Accepted as a carpool by driver {driver.full_name}',
+            )
+        carpool_match.status = 'confirmed'
+        carpool_match.driver_accepted_at = timezone.now()
+        carpool_match.save(update_fields=[
+            'status',
+            'driver_accepted_at',
+            'updated_at',
+        ])
+        partner_trip = next(item for item in paired_trips if item.id != trip.id)
+        record_activity(
+            request,
+            action='carpool.driver_accepted',
+            object_type='carpool_match',
+            object_id=carpool_match.id,
+            metadata={'driver_id': str(driver.id)},
+        )
+        return Response({
+            'message': 'Shared trip accepted.',
+            'trip': TripSerializer(trip, context={'request': request}).data,
+            'shared_trip': TripSerializer(partner_trip, context={'request': request}).data,
+        }, status=status.HTTP_200_OK)
+
+    # Lock a solo request only after confirming that it is not part of a
+    # carpool, so carpool requests can always lock the match before its trips.
+    trip = Trip.objects.select_for_update().get(id=trip_id)
+    if CarpoolMatch.objects.filter(
+        Q(trip_a=trip) | Q(trip_b=trip),
+        status__in=CARPOOL_ACTIVE_STATUSES,
+    ).exists():
+        return Response(
+            {'error': 'This request became a shared ride; refresh the available trip feed.'},
+            status=status.HTTP_409_CONFLICT,
+        )
     if trip.status != 'requested':
         return Response({'error': 'Trip is no longer available.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -267,9 +588,31 @@ def update_trip_status(request, trip_id):
         return Response({'error': 'Unapproved or rejected driver accounts cannot update trips.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        trip = Trip.objects.select_for_update().get(id=trip_id)
+        trip = Trip.objects.get(id=trip_id)
     except Trip.DoesNotExist:
         return Response({'error': 'Trip not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    carpool_match = CarpoolMatch.objects.select_for_update().filter(
+        Q(trip_a=trip) | Q(trip_b=trip),
+        status='confirmed',
+    ).first()
+    if carpool_match:
+        paired_trips = list(
+            Trip.objects.select_for_update()
+            .filter(id__in=[carpool_match.trip_a_id, carpool_match.trip_b_id])
+            .order_by('id')
+        )
+        trip = next(item for item in paired_trips if item.id == trip_id)
+    else:
+        trip = Trip.objects.select_for_update().get(id=trip_id)
+        if CarpoolMatch.objects.filter(
+            Q(trip_a=trip) | Q(trip_b=trip),
+            status='confirmed',
+        ).exists():
+            return Response(
+                {'error': 'This trip became a shared ride; please retry the status update.'},
+                status=status.HTTP_409_CONFLICT,
+            )
 
     # Driver ownership check
     if trip.driver != driver:
@@ -284,20 +627,54 @@ def update_trip_status(request, trip_id):
     if not trip.can_transition_to(new_status):
         return Response({'error': f'Invalid transition from {trip.status} to {new_status}.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    trip.status = new_status
-    # Process trip completion & driver wallet earnings (10% commission deduction) exactly once
-    if new_status == 'completed' and previous_status == 'started':
-        driver.process_trip_completion(trip.fare_amount_etb)
+    if carpool_match:
+        if len(paired_trips) != 2 or any(
+            paired_trip.driver_id != driver.id
+            or not paired_trip.can_transition_to(new_status)
+            for paired_trip in paired_trips
+        ):
+            return Response(
+                {'error': 'The shared ride is not in a consistent state for this update.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        for paired_trip in paired_trips:
+            paired_previous_status = paired_trip.status
+            paired_trip.status = new_status
+            if new_status == 'completed' and paired_previous_status == 'started':
+                driver.process_trip_completion(paired_trip.fare_amount_etb)
+            paired_trip.save()
+            TripStateLog.objects.create(
+                trip=paired_trip,
+                status=new_status,
+                note=f'Carpool status updated to {new_status}',
+            )
+            if new_status == 'completed':
+                paired_trip.chat_messages.all().delete()
+        if new_status == 'completed':
+            carpool_match.status = 'completed'
+            carpool_match.save(update_fields=['status', 'updated_at'])
+        trip = next(item for item in paired_trips if item.id == trip.id)
+        partner_trip = next(item for item in paired_trips if item.id != trip.id)
+    else:
+        trip.status = new_status
+        if new_status == 'completed' and previous_status == 'started':
+            driver.process_trip_completion(trip.fare_amount_etb)
+        trip.save()
+        TripStateLog.objects.create(trip=trip, status=new_status, note=f'Status updated to {new_status}')
+        if new_status == 'completed':
+            trip.chat_messages.all().delete()
+        partner_trip = None
 
-    trip.save()
-    TripStateLog.objects.create(trip=trip, status=new_status, note=f'Status updated to {new_status}')
-    if new_status == 'completed':
-        trip.chat_messages.all().delete()
-
-    return Response({
+    response_data = {
         'message': f'Trip status updated to {new_status}.',
-        'trip': TripSerializer(trip, context={'request': request}).data
-    }, status=status.HTTP_200_OK)
+        'trip': TripSerializer(trip, context={'request': request}).data,
+    }
+    if partner_trip:
+        response_data['shared_trip'] = TripSerializer(
+            partner_trip,
+            context={'request': request},
+        ).data
+    return Response(response_data, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -380,8 +757,19 @@ def trigger_sos_alert(request, trip_id):
         if not (is_passenger or is_assigned_driver):
             return Response({'error': 'Unauthorized. You cannot trigger SOS for this trip.'}, status=status.HTTP_403_FORBIDDEN)
 
-        lat = float(request.data.get('latitude', trip.pickup_latitude))
-        lng = float(request.data.get('longitude', trip.pickup_longitude))
+        try:
+            lat = float(request.data.get('latitude', trip.pickup_latitude))
+            lng = float(request.data.get('longitude', trip.pickup_longitude))
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'Valid latitude and longitude are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            return Response(
+                {'error': 'Coordinates are outside valid latitude/longitude ranges.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         alert = EmergencyAlert.objects.create(
             trip=trip,
@@ -390,19 +778,67 @@ def trigger_sos_alert(request, trip_id):
             longitude=lng,
             status='active'
         )
+        record_activity(
+            request,
+            action='sos.triggered',
+            object_type='emergency_alert',
+            object_id=alert.id,
+            metadata={'trip_id': str(trip.id)},
+        )
+
+        recipient_ids = {trip.passenger_id}
+        if trip.driver_id:
+            recipient_ids.add(trip.driver.user_id)
+        carpool_match = CarpoolMatch.objects.filter(
+            Q(trip_a=trip) | Q(trip_b=trip),
+            status='confirmed',
+        ).select_related('trip_a', 'trip_b').first()
+        if carpool_match:
+            partner_trip = (
+                carpool_match.trip_b
+                if carpool_match.trip_a_id == trip.id
+                else carpool_match.trip_a
+            )
+            recipient_ids.add(partner_trip.passenger_id)
+        for admin_user in User.objects.filter(
+            Q(is_superuser=True) | Q(role='admin'),
+            is_active=True,
+        ).distinct():
+            if has_admin_permission(admin_user, 'trips.manage_safety_cases'):
+                recipient_ids.add(admin_user.id)
+        recipients_notified = 0
+        for recipient in User.objects.filter(id__in=recipient_ids).exclude(id=user.id):
+            result = fcm_service.send_to_user(
+                user=recipient,
+                title='Emergency alert on a trip',
+                body=(
+                    'A participant has requested emergency assistance. '
+                    'Use the app to review the alert and respond if safe.'
+                ),
+                data={
+                    'type': 'emergency_alert',
+                    'alert_id': str(alert.id),
+                    'trip_id': str(trip.id),
+                },
+            )
+            recipients_notified += result.get('success', 0)
 
         return Response({
-            'message': 'EMERGENCY SOS ALERT TRIGGERED! Municipal police dispatch and emergency contacts notified.',
+            'message': (
+                'Emergency alert recorded. App notifications were sent where '
+                'registered; emergency services were not contacted.'
+            ),
             'alert_id': str(alert.id),
             'trip_id': str(trip.id),
-            'timestamp': alert.created_at.strftime('%Y-%m-%d %H:%M:%S EAT')
+            'timestamp': alert.created_at.strftime('%Y-%m-%d %H:%M:%S EAT'),
+            'recipients_notified': recipients_notified,
         }, status=status.HTTP_201_CREATED)
     except Trip.DoesNotExist:
         return Response({'error': 'Trip not found.'}, status=status.HTTP_404_NOT_FOUND)
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageSafetyCases])
 def admin_sos_alerts(request):
     """Lists all active SOS emergency alerts for municipal police monitoring (Protected: Admin Only)."""
     alerts = EmergencyAlert.objects.filter(status='active').order_by('-created_at')
@@ -416,6 +852,172 @@ def admin_sos_alerts(request):
         'timestamp': a.created_at.strftime('%Y-%m-%d %H:%M:%S EAT')
     } for a in alerts]
     return Response(data, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, CanManageSafetyCases])
+@transaction.atomic
+def resolve_sos_alert(request, alert_id):
+    alert = EmergencyAlert.objects.select_for_update().filter(id=alert_id).first()
+    if alert is None:
+        return Response({'error': 'Emergency alert not found.'}, status=404)
+    if alert.status != 'active':
+        return Response({'error': 'Only active alerts can be resolved.'}, status=409)
+
+    note = str(request.data.get('resolution_note', '')).strip()
+    if len(note) > 500:
+        return Response({'error': 'resolution_note must be 500 characters or fewer.'}, status=400)
+
+    alert.status = 'resolved'
+    alert.resolved_by = request.user
+    alert.resolution_note = note
+    alert.resolved_at = timezone.now()
+    alert.save(update_fields=[
+        'status',
+        'resolved_by',
+        'resolution_note',
+        'resolved_at',
+    ])
+    record_activity(
+        request,
+        action='sos.resolved',
+        object_type='emergency_alert',
+        object_id=alert.id,
+        metadata={'trip_id': str(alert.trip_id)},
+    )
+    return Response({
+        'alert_id': str(alert.id),
+        'status': alert.status,
+        'resolved_at': alert.resolved_at,
+    })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def lost_and_found_reports(request):
+    if request.method == 'GET':
+        reports = LostAndFoundReport.objects.filter(
+            reported_by=request.user,
+        ).select_related('trip')
+        return Response([{
+            'report_id': str(report.id),
+            'trip_id': str(report.trip_id),
+            'category': report.category,
+            'description': report.description,
+            'status': report.status,
+            'created_at': report.created_at,
+            'updated_at': report.updated_at,
+        } for report in reports])
+
+    trip_id = request.data.get('trip_id')
+    category_value = request.data.get('category', '')
+    description_value = request.data.get('description', '')
+    if not isinstance(category_value, str) or not isinstance(description_value, str):
+        return Response({'error': 'category and description must be text.'}, status=400)
+    category = category_value.strip()
+    description = description_value.strip()
+    if category not in dict(LostAndFoundReport.CATEGORIES):
+        return Response({'error': 'Choose a valid lost item category.'}, status=400)
+    if not description or len(description) > 500:
+        return Response(
+            {'error': 'description is required and must be 500 characters or fewer.'},
+            status=400,
+        )
+
+    try:
+        normalized_trip_id = UUID(str(trip_id))
+    except (TypeError, ValueError, AttributeError):
+        return Response({'error': 'A valid trip_id is required.'}, status=400)
+    trip = Trip.objects.filter(id=normalized_trip_id).select_related('driver').first()
+    if trip is None:
+        return Response({'error': 'Trip not found.'}, status=404)
+    is_passenger = trip.passenger_id == request.user.id
+    is_driver = trip.driver_id and trip.driver.user_id == request.user.id
+    if not (is_passenger or is_driver):
+        return Response({'error': 'Only a trip participant can report an item.'}, status=403)
+    if trip.status not in ('completed', 'cancelled'):
+        return Response(
+            {'error': 'Lost-item reports are available after a trip ends.'},
+            status=400,
+        )
+
+    report = LostAndFoundReport.objects.create(
+        trip=trip,
+        reported_by=request.user,
+        category=category,
+        description=description,
+    )
+    record_activity(
+        request,
+        action='lost_found.reported',
+        object_type='lost_found_report',
+        object_id=report.id,
+        metadata={'trip_id': str(trip.id), 'category': category},
+    )
+    return Response({
+        'report_id': str(report.id),
+        'trip_id': str(report.trip_id),
+        'category': report.category,
+        'description': report.description,
+        'status': report.status,
+        'created_at': report.created_at,
+    }, status=201)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, CanManageSafetyCases])
+def admin_lost_and_found_reports(request):
+    reports = LostAndFoundReport.objects.select_related(
+        'trip',
+        'reported_by',
+        'trip__passenger',
+        'trip__driver__user',
+    )
+    status_filter = request.query_params.get('status', '').strip()
+    if status_filter:
+        if status_filter not in dict(LostAndFoundReport.STATUSES):
+            return Response({'error': 'Invalid report status.'}, status=400)
+        reports = reports.filter(status=status_filter)
+    return Response([{
+        'report_id': str(report.id),
+        'trip_id': str(report.trip_id),
+        'category': report.category,
+        'description': report.description,
+        'status': report.status,
+        'staff_note': report.staff_note,
+        'reported_by': report.reported_by.full_name or report.reported_by.username,
+        'reported_by_role': report.reported_by.role,
+        'pickup': report.trip.pickup_landmark_name,
+        'dropoff': report.trip.dropoff_landmark_name,
+        'created_at': report.created_at,
+        'updated_at': report.updated_at,
+    } for report in reports])
+
+
+@api_view(['PATCH'])
+@permission_classes([IsAuthenticated, CanManageSafetyCases])
+def admin_update_lost_and_found_report(request, report_id):
+    report = LostAndFoundReport.objects.filter(id=report_id).first()
+    if report is None:
+        return Response({'error': 'Lost-and-found report not found.'}, status=404)
+    new_status = str(request.data.get('status', report.status)).strip()
+    staff_note = str(request.data.get('staff_note', report.staff_note)).strip()
+    if new_status not in dict(LostAndFoundReport.STATUSES):
+        return Response({'error': 'Invalid report status.'}, status=400)
+    if len(staff_note) > 1000:
+        return Response({'error': 'staff_note must be 1000 characters or fewer.'}, status=400)
+
+    report.status = new_status
+    report.staff_note = staff_note
+    report.save(update_fields=['status', 'staff_note', 'updated_at'])
+    record_activity(
+        request,
+        action='lost_found.updated',
+        object_type='lost_found_report',
+        object_id=report.id,
+        metadata={'trip_id': str(report.trip_id), 'status': report.status},
+    )
+    return Response({'report_id': str(report.id), 'status': report.status})
 
 
 @api_view(['POST'])
@@ -494,7 +1096,7 @@ def generate_trip_receipt(request, trip_id):
         # Authorization: Must be passenger who booked, assigned driver, or admin
         is_passenger = (trip.passenger == user)
         is_driver = (trip.driver and trip.driver.user == user)
-        is_admin = (getattr(user, 'role', None) == 'admin' or user.is_staff)
+        is_admin = has_admin_permission(user, 'trips.view_operational_data')
 
         if not (is_passenger or is_driver or is_admin):
             return Response({'error': 'Unauthorized. You cannot view this receipt.'}, status=status.HTTP_403_FORBIDDEN)
@@ -542,13 +1144,42 @@ def cancel_trip(request, trip_id):
         return Response({'error': 'A valid cancellation reason of at least 3 characters is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        trip = Trip.objects.select_for_update().get(id=trip_id)
+        trip = Trip.objects.get(id=trip_id)
     except Trip.DoesNotExist:
         return Response({'error': 'Trip not found.'}, status=status.HTTP_404_NOT_FOUND)
 
     user = User.objects.select_for_update().get(pk=request.user.pk)
 
-    # Check authorization before reading or changing the caller's counters.
+    if trip.passenger_id != user.id and not (
+        trip.driver_id and trip.driver.user_id == user.id
+    ):
+        return Response(
+            {'error': 'Unauthorized. You cannot cancel this trip.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    carpool_match = CarpoolMatch.objects.select_for_update().filter(
+        Q(trip_a=trip) | Q(trip_b=trip),
+        status__in=CARPOOL_ACTIVE_STATUSES,
+    ).first()
+    if carpool_match:
+        paired_trips = list(
+            Trip.objects.select_for_update()
+            .filter(id__in=[carpool_match.trip_a_id, carpool_match.trip_b_id])
+            .order_by('id')
+        )
+        trip = next(item for item in paired_trips if item.id == trip_id)
+    else:
+        trip = Trip.objects.select_for_update().get(id=trip_id)
+        if CarpoolMatch.objects.filter(
+            Q(trip_a=trip) | Q(trip_b=trip),
+            status__in=CARPOOL_ACTIVE_STATUSES,
+        ).exists():
+            return Response(
+                {'error': 'This ride became a shared trip; please retry cancellation.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
     is_passenger = trip.passenger_id == user.id
     is_assigned_driver = bool(trip.driver_id and trip.driver.user_id == user.id)
     if not (is_passenger or is_assigned_driver):
@@ -582,6 +1213,7 @@ def cancel_trip(request, trip_id):
         trip.wallet_credit_applied_etb = 0.0
         trip.passenger_payable_etb = 0.0
 
+    release_promo_for_trip(trip)
     role_str = 'passenger' if is_passenger else 'driver'
     trip.status = 'cancelled'
     trip.cancelled_by = role_str
@@ -592,6 +1224,24 @@ def cancel_trip(request, trip_id):
         'passenger_payable_etb',
         'updated_at',
     ])
+
+    if carpool_match:
+        if carpool_match.status == 'confirmed':
+            paired_trip = Trip.objects.select_for_update().get(id=(
+                carpool_match.trip_b_id
+                if carpool_match.trip_a_id == trip.id
+                else carpool_match.trip_a_id
+            ))
+            paired_trip.driver = None
+            paired_trip.status = 'requested'
+            paired_trip.save(update_fields=['driver', 'status', 'updated_at'])
+            TripStateLog.objects.create(
+                trip=paired_trip,
+                status='requested',
+                note='Carpool partner cancelled; this ride is available as a solo request.',
+            )
+        carpool_match.status = 'cancelled'
+        carpool_match.save(update_fields=['status', 'updated_at'])
 
     # If cancelled by driver, increment cancellation count and check quality flag
     if is_assigned_driver and trip.driver:
@@ -635,6 +1285,13 @@ def cancel_trip(request, trip_id):
         cancelled_by_role=role_str,
         reason=reason
     )
+    record_activity(
+        request,
+        action='trip.cancelled',
+        object_type='trip',
+        object_id=trip.id,
+        metadata={'cancelled_by_role': role_str},
+    )
     TripStateLog.objects.create(trip=trip, status='cancelled', note=f'Cancelled by {role_str}: {reason}')
 
     return Response({
@@ -649,7 +1306,7 @@ def cancel_trip(request, trip_id):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageSafetyCases])
 def admin_cancellation_reviews(request):
     now = timezone.now()
     review_users = User.objects.filter(
@@ -683,7 +1340,7 @@ def admin_cancellation_reviews(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageSafetyCases])
 def resolve_cancellation_review(request, user_id):
     user = get_object_or_404(User, id=user_id, cancellation_review_required=True)
     action = request.data.get('action')
@@ -715,6 +1372,12 @@ def resolve_cancellation_review(request, user_id):
         user.is_active = False
         update_fields.append('is_active')
     user.save(update_fields=update_fields)
+    record_activity(
+        request,
+        action=f'cancellation_review.{action}',
+        object_type='user',
+        object_id=user.id,
+    )
     return Response({
         'message': (
             'Cancellation review cleared.'
@@ -727,7 +1390,7 @@ def resolve_cancellation_review(request, user_id):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanViewOperationalData])
 def admin_demand_heatmap(request):
     """
     Kebele-by-Kebele Transport Demand Heatmap API for Municipal Transport Officers.
@@ -780,7 +1443,7 @@ def admin_demand_heatmap(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanViewReports])
 def admin_kpi_overview(request):
     """Returns overview KPI metrics for the Municipal Admin Dashboard (Protected: Admin Only)."""
     total_drivers = DriverProfile.objects.count()
@@ -811,7 +1474,105 @@ def admin_kpi_overview(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageDriverFleet])
+def admin_driver_performance(request):
+    drivers = (
+        DriverProfile.objects.filter(status='approved')
+        .select_related('user')
+        .annotate(
+            assigned_trips=Count('driver_trips', distinct=True),
+            completed_trips=Count(
+                'driver_trips',
+                filter=Q(driver_trips__status='completed'),
+                distinct=True,
+            ),
+            cancelled_trips=Count(
+                'driver_trips',
+                filter=Q(driver_trips__status='cancelled'),
+                distinct=True,
+            ),
+            average_trip_rating=Avg('driver_trips__rating__score'),
+        )
+        .order_by('-completed_trips', 'full_name')
+    )
+    results = []
+    for driver in drivers:
+        completion_rate = (
+            driver.completed_trips / driver.assigned_trips * 100
+            if driver.assigned_trips
+            else 0
+        )
+        results.append({
+            'driver_id': str(driver.id),
+            'driver_name': driver.full_name,
+            'vehicle_plate': driver.vehicle_plate,
+            'online': driver.is_online,
+            'completed_trips': driver.completed_trips,
+            'cancelled_trips': driver.cancelled_trips,
+            'assigned_trips': driver.assigned_trips,
+            'completion_rate_percent': round(completion_rate, 1),
+            'average_rating': round(driver.average_trip_rating, 2)
+            if driver.average_trip_rating is not None
+            else None,
+            'wallet_balance_etb': round(driver.wallet_balance_etb, 2),
+            'commission_paid_etb': round(driver.total_commission_paid_etb, 2),
+        })
+    return Response({'drivers': results}, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, CanViewAuditLog])
+def admin_activity_audit(request):
+    logs = ActivityAuditLog.objects.select_related('actor').all()
+    action = request.query_params.get('action', '').strip()
+    object_type = request.query_params.get('object_type', '').strip()
+    start_text = request.query_params.get('start_date', '').strip()
+    end_text = request.query_params.get('end_date', '').strip()
+    if action:
+        logs = logs.filter(action=action)
+    if object_type:
+        logs = logs.filter(object_type=object_type)
+    if start_text:
+        start_date = parse_date(start_text)
+        if start_date is None:
+            return Response({'error': 'start_date must use YYYY-MM-DD format.'}, status=400)
+        logs = logs.filter(created_at__date__gte=start_date)
+    if end_text:
+        end_date = parse_date(end_text)
+        if end_date is None:
+            return Response({'error': 'end_date must use YYYY-MM-DD format.'}, status=400)
+        logs = logs.filter(created_at__date__lte=end_date)
+    if start_text and end_text and start_date > end_date:
+        return Response({'error': 'start_date must not be later than end_date.'}, status=400)
+    try:
+        limit = int(request.query_params.get('limit', 100))
+        offset = int(request.query_params.get('offset', 0))
+    except (TypeError, ValueError):
+        return Response({'error': 'limit and offset must be integers.'}, status=400)
+    if not 1 <= limit <= 200 or offset < 0:
+        return Response({'error': 'limit must be 1-200 and offset cannot be negative.'}, status=400)
+
+    total = logs.count()
+    page = logs[offset:offset + limit]
+    return Response({
+        'count': total,
+        'limit': limit,
+        'offset': offset,
+        'results': [{
+            'id': str(log.id),
+            'actor_id': str(log.actor_id) if log.actor_id else None,
+            'actor_role': log.actor_role,
+            'action': log.action,
+            'object_type': log.object_type,
+            'object_id': log.object_id,
+            'metadata': log.metadata,
+            'created_at': log.created_at,
+        } for log in page],
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, CanViewOperationalData])
 def admin_trip_logs(request):
     """Master trip record log searchable by driver, passenger, or status (Optimized SQL JOINs)."""
     search = request.query_params.get('search', '').strip()
@@ -835,7 +1596,7 @@ def admin_trip_logs(request):
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageFinancialSettings])
 def admin_tariff_management(request):
     """Gets current active tariff or updates tariff parameters (Protected: Admin Only)."""
     tariff = Tariff.objects.filter(is_active=True).first()
@@ -852,11 +1613,148 @@ def admin_tariff_management(request):
         tariff.min_fare_etb = float(request.data.get('min_fare_etb', tariff.min_fare_etb))
         tariff.road_condition_surcharge_etb = float(request.data.get('road_condition_surcharge_etb', tariff.road_condition_surcharge_etb))
         tariff.save()
+        record_activity(
+            request,
+            action='tariff.updated',
+            object_type='tariff',
+            object_id=tariff.id,
+            metadata={'fields': sorted(
+                set(request.data.keys())
+                & {
+                    'base_fare_etb',
+                    'delivery_base_fare_etb',
+                    'per_km_rate_etb',
+                    'min_fare_etb',
+                    'road_condition_surcharge_etb',
+                }
+            )},
+        )
 
         return Response({
             'message': 'Tariff parameters updated successfully. Applied to all new trips instantly.',
             'tariff': TariffSerializer(tariff).data
         }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated, CanManageFinancialSettings])
+def admin_promo_codes(request):
+    if request.method == 'GET':
+        promos = PromoCode.objects.all()
+        data = []
+        for promo in promos:
+            row = PromoCodeSerializer(promo).data
+            row['redeemed_count'] = promo.redemptions.filter(status='redeemed').count()
+            row['reserved_count'] = promo.redemptions.filter(
+                status='reserved',
+                reserved_until__gt=timezone.now(),
+            ).count()
+            data.append(row)
+        return Response(data, status=status.HTTP_200_OK)
+
+    serializer = PromoCodeSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    promo = serializer.save()
+    record_activity(
+        request,
+        action='promo.created',
+        object_type='promo_code',
+        object_id=promo.id,
+        metadata={'is_active': promo.is_active},
+    )
+    return Response(PromoCodeSerializer(promo).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated, CanManageFinancialSettings])
+def admin_promo_code_detail(request, promo_id):
+    promo = get_object_or_404(PromoCode, pk=promo_id)
+    if request.method == 'DELETE':
+        promo.is_active = False
+        promo.save(update_fields=['is_active'])
+        record_activity(
+            request,
+            action='promo.deactivated',
+            object_type='promo_code',
+            object_id=promo.id,
+        )
+        return Response({'message': 'Promo code deactivated.'}, status=status.HTTP_200_OK)
+
+    serializer = PromoCodeSerializer(promo, data=request.data, partial=True)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    promo = serializer.save()
+    record_activity(
+        request,
+        action='promo.updated',
+        object_type='promo_code',
+        object_id=promo.id,
+        metadata={'fields': sorted(serializer.validated_data.keys())},
+    )
+    return Response(PromoCodeSerializer(promo).data, status=status.HTTP_200_OK)
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([IsAuthenticated, CanManageFinancialSettings])
+def admin_reward_settings(request):
+    settings_record, _ = RewardSettings.objects.get_or_create(pk='default')
+    if request.method == 'GET':
+        data = RewardSettingsSerializer(settings_record).data
+        today = timezone.localdate()
+        week_start = today - timedelta(days=today.weekday())
+        data['incentive_spent_this_week_etb'] = str(
+            DriverIncentiveAward.objects.filter(
+                settings=settings_record,
+                week_start=week_start,
+            ).aggregate(total=Sum('amount_etb'))['total'] or Decimal('0.00')
+        )
+        return Response(data, status=status.HTTP_200_OK)
+
+    serializer = RewardSettingsSerializer(
+        settings_record,
+        data=request.data,
+        partial=True,
+    )
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    settings_record = serializer.save()
+    record_activity(
+        request,
+        action='rewards.settings_updated',
+        object_type='reward_settings',
+        object_id=settings_record.id,
+        metadata={'fields': sorted(serializer.validated_data.keys())},
+    )
+    return Response(
+        RewardSettingsSerializer(settings_record).data,
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsPassengerRole])
+def passenger_reward_status(request):
+    settings_record = RewardSettings.objects.filter(pk='default').first()
+    now = timezone.localtime()
+    month_start = now.date().replace(day=1)
+    earned = WalletTransaction.objects.filter(
+        user=request.user,
+        transaction_type='loyalty_credit',
+        created_at__date__gte=month_start,
+    ).aggregate(total=Sum('amount_etb'))['total'] or Decimal('0.00')
+    enabled = bool(settings_record and settings_record.loyalty_enabled)
+    return Response({
+        'wallet_balance_etb': str(request.user.wallet_balance_etb),
+        'loyalty_enabled': enabled,
+        'loyalty_rate_percent': (
+            str(settings_record.loyalty_rate_percent) if enabled else '0.00'
+        ),
+        'loyalty_earned_this_month_etb': str(earned),
+        'loyalty_monthly_cap_etb': (
+            str(settings_record.loyalty_monthly_cap_etb) if enabled else '0.00'
+        ),
+    }, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
@@ -1249,12 +2147,20 @@ def confirm_fare_adjustment(request, trip_id):
             2,
         )
         trip.fare_adjustment_status = 'accepted'
-        if trip.wallet_credit_applied_etb > trip.fare_amount_etb:
+        discounted_fare = max(
+            trip.fare_amount_etb
+            - min(
+                trip.promo_discount_applied_etb,
+                trip.fare_amount_etb,
+            ),
+            0.0,
+        )
+        if trip.wallet_credit_applied_etb > discounted_fare:
             passenger = User.objects.select_for_update().get(
                 pk=trip.passenger_id,
             )
             refund = Decimal(str(
-                trip.wallet_credit_applied_etb - trip.fare_amount_etb,
+                trip.wallet_credit_applied_etb - discounted_fare,
             )).quantize(Decimal('0.01'))
             passenger.wallet_balance_etb += refund
             passenger.save(update_fields=['wallet_balance_etb'])
@@ -1265,7 +2171,7 @@ def confirm_fare_adjustment(request, trip_id):
                 description=f'Unused wallet credit refunded for trip {trip.id}',
                 idempotency_key=f'trip:{trip.id}:wallet-credit-adjustment-refund',
             )
-            trip.wallet_credit_applied_etb = trip.fare_amount_etb
+            trip.wallet_credit_applied_etb = discounted_fare
         if trip.driver_id and trip.fare_adjustment_etb:
             driver = DriverProfile.objects.select_for_update().get(
                 pk=trip.driver_id,
@@ -1289,7 +2195,12 @@ def confirm_fare_adjustment(request, trip_id):
         trip.fare_adjustment_etb = 0.0
         trip.fare_adjustment_status = 'rejected'
     trip.passenger_payable_etb = round(
-        max(trip.fare_amount_etb - trip.wallet_credit_applied_etb, 0.0),
+        max(
+            trip.fare_amount_etb
+            - min(trip.promo_discount_applied_etb, trip.fare_amount_etb)
+            - trip.wallet_credit_applied_etb,
+            0.0,
+        ),
         2,
     )
     trip.save(update_fields=[
@@ -1343,6 +2254,7 @@ def enhanced_earnings(request):
             'peak_hour_earnings': earnings(peak_trips),
             'peak_hour_trips': peak_trips.count(),
         },
+        'weekly_incentive': get_driver_incentive_progress(driver, now=now),
     })
 
 
@@ -1417,7 +2329,10 @@ def trip_chat(request, trip_id):
     trip = get_object_or_404(Trip, id=trip_id)
     is_passenger = trip.passenger == request.user
     is_driver = trip.driver and trip.driver.user == request.user
-    is_admin = getattr(request.user, 'role', None) == 'admin' or request.user.is_staff
+    is_admin = has_admin_permission(
+        request.user,
+        'trips.view_operational_data',
+    )
     if not (is_passenger or is_driver or is_admin):
         return Response({'error': 'Unauthorized.'}, status=403)
 
