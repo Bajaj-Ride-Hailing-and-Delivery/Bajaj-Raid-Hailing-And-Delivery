@@ -278,6 +278,41 @@ class ApiService {
     } catch (e) {
       return {'error': 'Network error: $e'};
     }
+
+    static Future<Map<String, dynamic>> optimizeRoute({
+      required double pickupLat,
+      required double pickupLng,
+      required double dropoffLat,
+      required double dropoffLng,
+      bool isDelivery = false,
+      String goal = 'balanced',
+    }) async {
+      try {
+        final response = await http
+            .post(
+              Uri.parse('$baseUrl/gis/optimize-route/'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'pickup_latitude': pickupLat,
+                'pickup_longitude': pickupLng,
+                'dropoff_latitude': dropoffLat,
+                'dropoff_longitude': dropoffLng,
+                'is_delivery': isDelivery,
+                'goal': goal,
+              }),
+            )
+            .timeout(const Duration(seconds: 30));
+        return {
+          'statusCode': response.statusCode,
+          'data': jsonDecode(response.body),
+        };
+      } catch (error) {
+        return {
+          'statusCode': 500,
+          'data': {'error': 'Route optimization failed: $error'},
+        };
+      }
+    }
   }
 
   // ── Trips ─────────────────────────────────────────────────────────────────

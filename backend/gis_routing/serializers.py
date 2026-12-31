@@ -29,3 +29,11 @@ class RouteEstimateInputSerializer(serializers.Serializer):
     dropoff_latitude = serializers.FloatField(min_value=10.0, max_value=10.6)
     dropoff_longitude = serializers.FloatField(min_value=37.5, max_value=38.0)
     is_delivery = serializers.BooleanField(default=False)
+
+
+class AIRouteOptimizationInputSerializer(RouteEstimateInputSerializer):
+    goal = serializers.ChoiceField(
+        choices=('balanced', 'time', 'distance'),
+        default='balanced',
+    )
+    departure_time = serializers.DateTimeField(required=False)

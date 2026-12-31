@@ -8,10 +8,17 @@ from drf_yasg.utils import swagger_auto_schema
 import time
 
 from .models import Landmark, RoadSegment
-from .serializers import LandmarkSerializer, RoadSegmentSerializer, RouteEstimateInputSerializer
+from .serializers import (
+    AIRouteOptimizationInputSerializer,
+    LandmarkSerializer,
+    RoadSegmentSerializer,
+    RouteEstimateInputSerializer,
+)
 from .routing_engine import DijkstraRouter, haversine_distance_meters
 from .a_star_router import AStarRouter
-from users.permissions import IsAdminRole
+from .ai_route_optimizer import AIRouteOptimizer
+from users.permissions import CanManageRoutingData, CanViewRoutingData
+from trips.audit import record_activity
 from trips.models import Tariff
 
 @api_view(['GET'])
@@ -128,6 +135,40 @@ def estimate_route_fare(request):
     return Response(result, status=status.HTTP_200_OK)
 
 
+@swagger_auto_schema(method='post', request_body=AIRouteOptimizationInputSerializer)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def optimize_route(request):
+    """Returns an AI-assisted route choice based on distance, time, road quality,
+    congestion, and the requested optimization goal."""
+    serializer = AIRouteOptimizationInputSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    data = serializer.validated_data
+    result = AIRouteOptimizer().optimize(
+        pickup_lat=data['pickup_latitude'],
+        pickup_lng=data['pickup_longitude'],
+        dropoff_lat=data['dropoff_latitude'],
+        dropoff_lng=data['dropoff_longitude'],
+        is_delivery=data['is_delivery'],
+        goal=data['goal'],
+        departure_time=data.get('departure_time'),
+    )
+    record_activity(
+        request,
+        action='routing.ai_optimization_requested',
+        object_type='route',
+        object_id=None,
+        metadata={
+            'goal': data['goal'],
+            'is_delivery': data['is_delivery'],
+            'routing_method': result['routing_method'],
+        },
+    )
+    return Response(result, status=status.HTTP_200_OK)
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def algorithm_comparison(request):
@@ -221,7 +262,7 @@ def benchmark_routing_algorithm(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanViewRoutingData])
 def admin_list_road_segments(request):
     """Lists all Debre Markos road segments with surface types and condition indices (Protected: Admin Only)."""
     segments = RoadSegment.objects.all()
@@ -230,7 +271,7 @@ def admin_list_road_segments(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageRoutingData])
 def admin_update_road_segment(request, segment_id):
     """Updates surface type or condition index of an existing road segment (Protected: Admin Only). Clears GIS cache."""
     try:
@@ -247,6 +288,16 @@ def admin_update_road_segment(request, segment_id):
 
         # Clear cache on update
         cache.clear()
+        record_activity(
+            request,
+            action='road_segment.updated',
+            object_type='road_segment',
+            object_id=seg.id,
+            metadata={'fields': sorted(
+                set(request.data.keys())
+                & {'surface_type', 'condition_index', 'speed_limit_kmh', 'is_bidirectional'}
+            )},
+        )
 
         return Response({
             'message': 'Road segment updated successfully and cache invalidated.',
@@ -257,7 +308,7 @@ def admin_update_road_segment(request, segment_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@permission_classes([IsAuthenticated, CanManageRoutingData])
 def admin_create_road_segment(request):
     """Creates a new road segment (Protected: Admin Only). Clears GIS cache on success."""
     from .models import Junction, RoadClass
@@ -296,6 +347,12 @@ def admin_create_road_segment(request):
     )
 
     cache.clear()
+    record_activity(
+        request,
+        action='road_segment.created',
+        object_type='road_segment',
+        object_id=seg.id,
+    )
 
     return Response({
         'message': 'Road segment created successfully.',

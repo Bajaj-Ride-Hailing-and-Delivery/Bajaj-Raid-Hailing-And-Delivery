@@ -72,6 +72,42 @@ class GISRoutingTests(APITestCase):
         self.assertEqual(response.data['routing_method'], 'dijkstra_road_network')
         self.assertGreaterEqual(response.data['fare_etb'], 30.0)
 
+    def test_ai_route_optimizer_endpoint(self):
+        response = self.client.post(
+            '/api/gis/optimize-route/',
+            {
+                'pickup_latitude': 10.3357,
+                'pickup_longitude': 37.7285,
+                'dropoff_latitude': 10.3420,
+                'dropoff_longitude': 37.7310,
+                'is_delivery': False,
+                'goal': 'balanced',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['routing_method'], 'ai_optimized')
+        self.assertIn('optimizer', response.data)
+        self.assertIn(
+            response.data['optimizer']['selected_candidate'],
+            ('dijkstra', 'astar'),
+        )
+
+    def test_ai_route_optimizer_rejects_invalid_goal(self):
+        response = self.client.post(
+            '/api/gis/optimize-route/',
+            {
+                'pickup_latitude': 10.3357,
+                'pickup_longitude': 37.7285,
+                'dropoff_latitude': 10.3420,
+                'dropoff_longitude': 37.7310,
+                'is_delivery': False,
+                'goal': 'unknown',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_out_of_bounds_coordinate_validation(self):
         """Tests that coordinates outside Debre Markos bounds are rejected (400 Bad Request)."""
         url = '/api/gis/estimate-fare/'

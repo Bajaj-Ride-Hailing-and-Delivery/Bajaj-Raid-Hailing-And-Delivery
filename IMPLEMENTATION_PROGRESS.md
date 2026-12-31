@@ -28,7 +28,7 @@ the older 1–21 roadmap below remains as historical project context.
 | 13 | Passenger loyalty | Existing configurable loyalty credit implementation retained; focused reward tests pass. |
 | 14 | Visible English/Amharic switch | Present in passenger drawer and driver settings/profile; this change adds matching English/Amharic lost-item labels. Localization getter parity was checked. |
 | 15 | Weather-based pricing | Excluded. |
-| 16 | AI route optimization | Future work. |
+| 16 | AI route optimization | Implemented as a deterministic multi-objective optimizer with no paid AI provider. It compares Dijkstra and A* candidates using distance, travel time, peak-hour congestion, surface quality, and road condition. It exposes `POST /api/gis/optimize-route/`, updates normal trip fare estimates to use it, and retains all existing fallback routes. |
 | 17 | Carbon footprint | Excluded. |
 | 18 | Corporate accounts | Future work. |
 | 19 | Lost and found | Implemented with trip-participant reports, a safety-staff queue, status updates, audit events, and mobile trip-history entry points. Reporter contact details are not exposed to the other participant. |
