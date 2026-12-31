@@ -102,6 +102,7 @@ class _EarningsPageState extends State<EarningsPage> {
           final month = data['this_month'];
           final byPayment = data['by_payment_method'];
           final bonuses = data['bonuses'];
+          final incentive = data['weekly_incentive'];
           if (summary is! Map<String, dynamic> ||
               today is! Map<String, dynamic> ||
               week is! Map<String, dynamic> ||
@@ -155,6 +156,25 @@ class _EarningsPageState extends State<EarningsPage> {
                 'ETB ${_amount(bonuses['peak_hour_earnings']).toStringAsFixed(2)}',
                 Icons.trending_up,
               ),
+              if (incentive is Map<String, dynamic>)
+                Card(
+                  child: ListTile(
+                    leading:
+                        const Icon(Icons.flag_outlined, color: Colors.indigo),
+                    title: Text(strings.weeklyIncentive),
+                    subtitle: incentive['enabled'] == true
+                        ? Text(
+                            '${incentive['completed_paid_trips'] ?? 0} / ${incentive['weekly_trip_target'] ?? 0} ${strings.tripsLabel}',
+                          )
+                        : Text(strings.weeklyIncentiveNotActive),
+                    trailing: incentive['earned'] == true
+                        ? Text(
+                            '${strings.weeklyIncentiveEarned}\nETB ${_amount(incentive['earned_etb']).toStringAsFixed(2)}',
+                            textAlign: TextAlign.end,
+                          )
+                        : null,
+                  ),
+                ),
             ],
           );
         },

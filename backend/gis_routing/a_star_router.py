@@ -10,6 +10,7 @@ class AStarRouter:
         self.graph = {}
         self.junctions = {}
         self.max_speed_kmh = 40.0
+        self.last_road_condition = 'unknown'
         self._build_graph()
 
     def _build_graph(self):
@@ -54,6 +55,7 @@ class AStarRouter:
         g_score = {start: 0.0}
         came_from = {}
         edge_distance = {}
+        edge_segments = {}
         open_set = [(self.heuristic(start, goal), 0.0, start)]
 
         while open_set:
@@ -69,13 +71,25 @@ class AStarRouter:
                     distance += edge_distance.get(cursor, 0.0)
                     cursor = came_from.get(cursor)
                 path.reverse()
+                condition_rank = {'good': 0, 'damaged': 1, 'rough': 2, 'poor': 3}
+                path_conditions = [
+                    edge_segments[node].condition_index
+                    for node in path[1:]
+                    if node in edge_segments
+                ]
+                self.last_road_condition = max(
+                    path_conditions,
+                    key=lambda value: condition_rank.get(value, 0),
+                    default='unknown',
+                )
                 return current_cost, distance, path
 
-            for neighbor, weight_seconds, distance_meters, _segment in self.graph[current]:
+            for neighbor, weight_seconds, distance_meters, segment in self.graph[current]:
                 tentative = current_cost + weight_seconds
                 if tentative < g_score.get(neighbor, float('inf')):
                     came_from[neighbor] = current
                     edge_distance[neighbor] = distance_meters
+                    edge_segments[neighbor] = segment
                     g_score[neighbor] = tentative
                     f_score = tentative + self.heuristic(neighbor, goal)
                     heapq.heappush(open_set, (f_score, tentative, neighbor))
@@ -90,21 +104,38 @@ class AStarRouter:
             direct_meters = haversine_distance_meters(pickup_lat, pickup_lng, dropoff_lat, dropoff_lng)
             distance_km = round(direct_meters / 1000.0, 2)
             duration_minutes = max(1.0, round((distance_km / 20.0) * 60.0, 1))
-            fare, surge = tariff.calculate_fare(distance_km, is_delivery=is_delivery, duration_minutes=duration_minutes)
-            return {'distance_km': distance_km, 'duration_minutes': duration_minutes, 'fare_etb': fare, 'surge_multiplier': surge, 'routing_method': 'fallback', 'path_nodes': [start] if start else []}
+            self.last_road_condition = 'unknown'
+            fare, surge = tariff.calculate_fare(
+                distance_km,
+                is_delivery=is_delivery,
+                road_condition='unknown',
+                duration_minutes=duration_minutes,
+            )
+            return {'distance_km': distance_km, 'duration_minutes': duration_minutes, 'fare_etb': fare, 'surge_multiplier': surge, 'road_condition': self.last_road_condition, 'routing_method': 'fallback', 'path_nodes': [start] if start else []}
 
         travel_seconds, road_meters, path = self.find_shortest_path(start, end)
         if travel_seconds == float('inf'):
             direct_meters = haversine_distance_meters(pickup_lat, pickup_lng, dropoff_lat, dropoff_lng)
             distance_km = round(direct_meters / 1000.0, 2)
             duration_minutes = max(1.0, round((distance_km / 20.0) * 60.0, 1))
-            fare, surge = tariff.calculate_fare(distance_km, is_delivery=is_delivery, duration_minutes=duration_minutes)
-            return {'distance_km': distance_km, 'duration_minutes': duration_minutes, 'fare_etb': fare, 'surge_multiplier': surge, 'routing_method': 'fallback', 'path_nodes': []}
+            self.last_road_condition = 'unknown'
+            fare, surge = tariff.calculate_fare(
+                distance_km,
+                is_delivery=is_delivery,
+                road_condition='unknown',
+                duration_minutes=duration_minutes,
+            )
+            return {'distance_km': distance_km, 'duration_minutes': duration_minutes, 'fare_etb': fare, 'surge_multiplier': surge, 'road_condition': self.last_road_condition, 'routing_method': 'fallback', 'path_nodes': []}
 
         access_speed_mps = 15.0 * 1000.0 / 3600.0
         access_seconds = (start_snap + end_snap) / access_speed_mps
         total_meters = road_meters + start_snap + end_snap
         distance_km = round(total_meters / 1000.0, 2)
         duration_minutes = max(1.0, round((travel_seconds + access_seconds) / 60.0, 1))
-        fare, surge = tariff.calculate_fare(distance_km, is_delivery=is_delivery, duration_minutes=duration_minutes)
-        return {'distance_km': distance_km, 'duration_minutes': duration_minutes, 'fare_etb': fare, 'surge_multiplier': surge, 'routing_method': 'astar_road_network', 'path_nodes': path}
+        fare, surge = tariff.calculate_fare(
+            distance_km,
+            is_delivery=is_delivery,
+            road_condition=self.last_road_condition,
+            duration_minutes=duration_minutes,
+        )
+        return {'distance_km': distance_km, 'duration_minutes': duration_minutes, 'fare_etb': fare, 'surge_multiplier': surge, 'road_condition': self.last_road_condition, 'routing_method': 'astar_road_network', 'path_nodes': path}

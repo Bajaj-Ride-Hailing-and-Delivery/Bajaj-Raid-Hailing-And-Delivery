@@ -1,40 +1,29 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { ALL_LANDMARKS } from "@/lib/landmarks";
-import { ref, set, update, onValue, remove } from "firebase/database";
-import { rtdb } from "@/lib/firebase";
 import {
-  Car,
-  Package,
-  MapPin,
-  Clock,
+  ApiError,
+  djangoApi,
+  type DriverEarningsSummary,
+  type DjangoTrip,
+} from "@/lib/djangoApi";
+import { toDashboardTrip, type DashboardTrip } from "@/lib/tripAdapter";
+import {
   ShieldCheck,
   Phone,
   CheckCircle2,
   X,
-  Star,
-  Activity,
   LogOut,
-  History,
-  RotateCw,
-  Search,
-  Sparkles,
   Layers,
-  ArrowRight,
-  AlertTriangle,
   KeyRound,
   Check,
   Power,
-  TrendingUp,
-  Award,
-  Zap,
 } from "lucide-react";
 
 // Safe string parser to prevent React Error #31
@@ -48,10 +37,25 @@ function safeString(val: any, fallback = ""): string {
   return fallback;
 }
 
-function safeFare(val: any, fallback = "45"): string {
-  if (val === null || val === undefined) return fallback;
-  const num = parseFloat(String(val));
-  return isNaN(num) ? fallback : num.toFixed(0);
+function safeFare(val: unknown): string {
+  const amount = Number(val);
+  return Number.isFinite(amount) ? amount.toFixed(2) : "—";
+}
+
+function getCurrentBrowserLocation(): Promise<{ latitude: number; longitude: number }> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    return Promise.reject(new Error("This browser does not provide location access."));
+  }
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      }),
+      (error) => reject(new Error(error.message || "Could not read the driver's location.")),
+      { enableHighAccuracy: true, maximumAge: 15_000, timeout: 15_000 },
+    );
+  });
 }
 
 // Client-only Dynamic Leaflet Map
@@ -67,18 +71,19 @@ const DriverMap = dynamic(() => import("@/components/DriverMap"), {
 
 export default function DriverWebApp() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, isLoading: isAuthLoading, updateUser, logout } = useAuth();
   const { isAmharic } = useLanguage();
 
-  const driverId = user?.uid || "DM_DRV_02";
-
   // Duty Status: Online vs Offline
-  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [isOnline, setIsOnline] = useState<boolean>(user?.isOnline ?? false);
   const [isSatellite, setIsSatellite] = useState<boolean>(true);
 
-  // Driver Location (Default: Piassa Core)
-  const [driverLat, setDriverLat] = useState<number>(10.3362);
-  const [driverLng, setDriverLng] = useState<number>(37.7292);
+  const [driverLat, setDriverLat] = useState<number | null>(
+    user?.currentLatitude ?? null,
+  );
+  const [driverLng, setDriverLng] = useState<number | null>(
+    user?.currentLongitude ?? null,
+  );
 
   // Blacklist of declined/expired trip IDs to prevent infinite popup loops
   const [declinedTripIds, setDeclinedTripIds] = useState<string[]>([]);
@@ -88,7 +93,7 @@ export default function DriverWebApp() {
   const [requestCountdown, setRequestCountdown] = useState<number>(20);
 
   // Active Accepted Trip
-  const [activeTrip, setActiveTrip] = useState<any | null>(null);
+  const [activeTrip, setActiveTrip] = useState<DashboardTrip | null>(null);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
 
   // Restore active driver trip from localStorage on client load
@@ -124,88 +129,93 @@ export default function DriverWebApp() {
   // Payment Settlement Dialog
   const [showSettlementModal, setShowSettlementModal] = useState<boolean>(false);
   const [settledFare, setSettledFare] = useState<string>("0");
+  const [tripError, setTripError] = useState<string | null>(null);
+  const [presenceError, setPresenceError] = useState<string | null>(null);
+  const [isTripActionPending, setIsTripActionPending] = useState(false);
+  const [driverEarnings, setDriverEarnings] = useState<DriverEarningsSummary | null>(null);
+  const [driverHistory, setDriverHistory] = useState<DashboardTrip[]>([]);
 
-  // Driver Stats & Earnings
-  const [earnings, setEarnings] = useState<number>(user?.earnings || 2120);
-  const [completedTripsCount, setCompletedTripsCount] = useState<number>(14);
-
-  // 1. Sync Driver Online Status in Firebase RTDB
   useEffect(() => {
-    const driverRef = ref(rtdb, `drivers/${driverId}`);
-    const onlineDriversRef = ref(rtdb, `onlineDrivers/${driverId}`);
-
-    if (isOnline) {
-      update(driverRef, {
-        status: "online",
-        isOnline: true,
-        location: {
-          latitude: driverLat,
-          longitude: driverLng,
-          heading: 0,
-          updatedAt: Date.now(),
-        },
-      }).catch((e) => console.warn("Driver online sync err:", e));
-
-      set(onlineDriversRef, {
-        latitude: driverLat,
-        longitude: driverLng,
-        name: user?.name || "Abebe Worku (አበበ ወርቁ)",
-        plate: user?.plateNumber || "3-12890 AM",
-        type: "Bajaj",
-      }).catch((e) => console.warn("OnlineDrivers set err:", e));
-    } else {
-      update(driverRef, {
-        status: "offline",
-        isOnline: false,
-      }).catch((e) => console.warn("Driver offline sync err:", e));
-      remove(onlineDriversRef).catch((e) => console.warn("Remove online driver err:", e));
+    if (!isAuthLoading && (!user || user.role !== "driver")) {
+      router.replace("/");
     }
-  }, [isOnline, driverLat, driverLng, driverId, user]);
+  }, [isAuthLoading, router, user]);
 
-  // 2. Listen for Incoming "new" Trips in RTDB (Filter out stale trips & declined IDs)
   useEffect(() => {
-    if (!isOnline || activeTripId) return;
+    if (user?.role !== "driver") return;
+    setIsOnline(user.isOnline ?? false);
+    setDriverLat(user.currentLatitude ?? null);
+    setDriverLng(user.currentLongitude ?? null);
+  }, [user]);
 
-    const tripsRef = ref(rtdb, "tripRequest");
-    const unsubscribe = onValue(
-      tripsRef,
-      (snap) => {
-        const data = snap.val();
-        if (!data) return;
-
-        const now = Date.now();
-        const unacceptedTrips = Object.entries(data)
-          .map(([id, t]: [string, any]) => ({ id, ...t }))
-          .filter((t) => {
-            if (t.status !== "new") return false;
-            if (declinedTripIds.includes(t.id)) return false;
-
-            // Only consider recent trips (created in the last 30 minutes)
-            if (t.publishDateTime) {
-              const tripTimestamp = new Date(t.publishDateTime).getTime();
-              if (!isNaN(tripTimestamp) && now - tripTimestamp > 30 * 60 * 1000) {
-                return false;
-              }
-            }
-            return true;
-          });
-
-        if (unacceptedTrips.length > 0) {
-          const latest = unacceptedTrips[unacceptedTrips.length - 1];
-          // Show popup if not currently viewing this request
-          if (!incomingRequest || incomingRequest.id !== latest.id) {
-            setIncomingRequest(latest);
-            setRequestCountdown(20);
-          }
+  // Keep Django's online-driver map data fresh while this approved driver is online.
+  useEffect(() => {
+    if (user?.role !== "driver" || user.status !== "approved" || !isOnline) return;
+    let active = true;
+    const sendHeartbeat = async () => {
+      try {
+        const location = await getCurrentBrowserLocation();
+        await djangoApi.sendDriverHeartbeat(location.latitude, location.longitude);
+        if (active) {
+          setDriverLat(location.latitude);
+          setDriverLng(location.longitude);
+          setPresenceError(null);
         }
-      },
-      (error) => {
-        console.warn("Trip request listener notice:", error);
+      } catch (error) {
+        console.error("Driver heartbeat failed:", error);
+        if (active) {
+          setPresenceError(
+            error instanceof Error ? error.message : "Could not refresh driver availability.",
+          );
+        }
       }
-    );
+    };
+    void sendHeartbeat();
+    const interval = window.setInterval(() => void sendHeartbeat(), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [isOnline, user?.role, user?.status]);
 
-    return () => unsubscribe();
-  }, [isOnline, activeTripId, incomingRequest, declinedTripIds]);
+  // Poll the authenticated Django feed; RTDB is reserved for live presence.
+  useEffect(() => {
+    if (
+      !isOnline ||
+      activeTripId ||
+      user?.role !== "driver" ||
+      user.status !== "approved"
+    ) {
+      return;
+    }
+    let active = true;
+    const pollAvailableTrips = async () => {
+      try {
+        const trips = await djangoApi.getAvailableTrips();
+        if (!active) return;
+        const available = trips
+          .filter((trip) => !declinedTripIds.includes(trip.id))
+          .map(toDashboardTrip);
+        if (incomingRequest && !available.some((trip) => trip.id === incomingRequest.id)) {
+          setIncomingRequest(null);
+        } else if (!incomingRequest && available.length > 0) {
+          setIncomingRequest(available[0]);
+          setRequestCountdown(20);
+        }
+        setTripError(null);
+      } catch (error) {
+        if (active) {
+          setTripError(error instanceof Error ? error.message : "Could not load available trips.");
+        }
+      }
+    };
+    void pollAvailableTrips();
+    const interval = window.setInterval(() => void pollAvailableTrips(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [isOnline, activeTripId, declinedTripIds, incomingRequest, user]);
 
   // Request Countdown Timer
   useEffect(() => {
@@ -225,67 +235,88 @@ export default function DriverWebApp() {
     return () => clearInterval(timer);
   }, [incomingRequest, requestCountdown]);
 
-  // 3. Listen to Active Trip in RTDB
+  // Restore and refresh the driver's active trip from Django.
   useEffect(() => {
-    if (!activeTripId) return;
-
-    const tripRef = ref(rtdb, `tripRequest/${activeTripId}`);
-    const unsubscribe = onValue(
-      tripRef,
-      (snap) => {
-        const data = snap.val();
-        if (data) {
-          if (data.status === "ended" || data.status === "canceled") {
-            // Trip completed or canceled by passenger: reset driver state
-            updateActiveTripId(null);
-            setActiveTrip(null);
-            return;
-          }
-          setActiveTrip(data);
+    if (!activeTripId || user?.role !== "driver") return;
+    let active = true;
+    const loadTrip = async () => {
+      try {
+        const trip = await djangoApi.getTrip(activeTripId);
+        if (!active) return;
+        const dashboardTrip = toDashboardTrip(trip);
+        if (trip.status === "completed") {
+          setSettledFare(Number(trip.fare_amount_etb).toFixed(2));
+          setShowSettlementModal(true);
+          setActiveTrip(dashboardTrip);
+          updateActiveTripId(null);
+        } else if (trip.status === "cancelled") {
+          setActiveTrip(null);
+          updateActiveTripId(null);
+          setTripError("This trip was cancelled.");
         } else {
-          // Trip deleted from database
+          setActiveTrip(dashboardTrip);
+          setTripError(null);
+        }
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 404) {
           updateActiveTripId(null);
           setActiveTrip(null);
+          setTripError("The saved trip is no longer assigned to this account.");
+        } else {
+          setTripError(error instanceof Error ? error.message : "Could not load trip status.");
         }
-      },
-      (error) => {
-        console.warn("Active trip listener notice:", error);
       }
-    );
-
-    return () => unsubscribe();
-  }, [activeTripId]);
-
-  // 4. Accept Incoming Trip
-  const handleAcceptTrip = async () => {
-    if (!incomingRequest) return;
-
-    const tripId = incomingRequest.id;
-    const updatePayload = {
-      status: "accepted",
-      driverId: driverId,
-      driverName: user?.name || "Abebe Worku (አበበ ወርቁ)",
-      driverPhone: user?.phone || "+251 91 144 5566",
-      carDetails: user?.carDetails || "Bajaj RE 4-Stroke - 3-12890 AM - Forest Green",
-      driverPhoto: "/images/taxi1.jpeg",
-      driverLocation: {
-        latitude: String(driverLat),
-        longitude: String(driverLng),
-        heading: 0,
-      },
     };
+    void loadTrip();
+    const interval = window.setInterval(() => void loadTrip(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeTripId, user?.role]);
 
+  useEffect(() => {
+    if (user?.role !== "driver") return;
+    let active = true;
+    const loadDriverData = async () => {
+      try {
+        const [earningsResult, trips] = await Promise.all([
+          djangoApi.getDriverEarnings(),
+          djangoApi.getTripHistory(),
+        ]);
+        if (!active) return;
+        setDriverEarnings(earningsResult);
+        setDriverHistory(trips.map(toDashboardTrip));
+      } catch (error) {
+        if (active) {
+          setTripError(error instanceof Error ? error.message : "Could not load driver records.");
+        }
+      }
+    };
+    void loadDriverData();
+    const interval = window.setInterval(() => void loadDriverData(), 30000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [user?.role]);
+
+  // Commit trip state changes through Django; never invent local success state.
+  const handleAcceptTrip = async () => {
+    if (!incomingRequest || isTripActionPending) return;
+    setIsTripActionPending(true);
     try {
-      await update(ref(rtdb, `tripRequest/${tripId}`), updatePayload);
-      updateActiveTripId(tripId);
-      setActiveTrip({ ...incomingRequest, ...updatePayload });
+      const { trip } = await djangoApi.acceptTrip(incomingRequest.id);
+      updateActiveTripId(trip.id);
+      setActiveTrip(toDashboardTrip(trip));
       setIncomingRequest(null);
-    } catch (e) {
-      console.error("Accept error:", e);
-      // Fallback local update if network lags
-      updateActiveTripId(tripId);
-      setActiveTrip({ ...incomingRequest, ...updatePayload });
-      setIncomingRequest(null);
+      setTripError(null);
+    } catch (error) {
+      console.error("Trip acceptance failed:", error);
+      setTripError(error instanceof Error ? error.message : "Could not accept this trip.");
+    } finally {
+      setIsTripActionPending(false);
     }
   };
 
@@ -299,164 +330,168 @@ export default function DriverWebApp() {
 
   // 6. State Machine: Arrived at Pickup
   const handleArrivedAtPickup = async () => {
-    if (!activeTripId) return;
+    if (!activeTripId || isTripActionPending) return;
+    setIsTripActionPending(true);
     try {
-      await update(ref(rtdb, `tripRequest/${activeTripId}`), {
-        status: "arrived",
-      });
-      setActiveTrip((prev: any) => (prev ? { ...prev, status: "arrived" } : prev));
-    } catch (e) {
-      console.error("Arrived error:", e);
-      setActiveTrip((prev: any) => (prev ? { ...prev, status: "arrived" } : prev));
+      const { trip } = await djangoApi.updateTripStatus(activeTripId, "arrived");
+      setActiveTrip(toDashboardTrip(trip));
+      setTripError(null);
+    } catch (error) {
+      console.error("Could not mark driver arrival:", error);
+      setTripError(error instanceof Error ? error.message : "Could not update trip status.");
+    } finally {
+      setIsTripActionPending(false);
     }
   };
 
   // 7. State Machine: Start Trip (OnTrip)
   const handleStartTrip = async () => {
-    if (!activeTripId) return;
+    if (!activeTripId || isTripActionPending) return;
+    setIsTripActionPending(true);
     try {
-      await update(ref(rtdb, `tripRequest/${activeTripId}`), {
-        status: "ontrip",
-      });
-      setActiveTrip((prev: any) => (prev ? { ...prev, status: "ontrip" } : prev));
-    } catch (e) {
-      console.error("Start trip error:", e);
-      setActiveTrip((prev: any) => (prev ? { ...prev, status: "ontrip" } : prev));
+      const { trip } = await djangoApi.updateTripStatus(activeTripId, "started");
+      setActiveTrip(toDashboardTrip(trip));
+      setTripError(null);
+    } catch (error) {
+      console.error("Could not start trip:", error);
+      setTripError(error instanceof Error ? error.message : "Could not update trip status.");
+    } finally {
+      setIsTripActionPending(false);
     }
   };
 
   // 8. State Machine: End Trip (Ride)
   const handleEndRideTrip = async () => {
-    if (!activeTripId || !activeTrip) return;
-
-    const fare = safeFare(activeTrip.fareAmount, "45");
+    if (!activeTripId || !activeTrip || isTripActionPending) return;
+    setIsTripActionPending(true);
     try {
-      await update(ref(rtdb, `tripRequest/${activeTripId}`), {
-        status: "ended",
-      });
-
-      const newTotal = earnings + Number(fare);
-      setEarnings(newTotal);
-      setCompletedTripsCount((prev) => prev + 1);
-
-      update(ref(rtdb, `drivers/${driverId}`), {
-        earnings: String(newTotal),
-      }).catch((e) => console.warn("Earnings update err:", e));
-
-      setSettledFare(fare);
+      const { trip } = await djangoApi.updateTripStatus(activeTripId, "completed");
+      setActiveTrip(toDashboardTrip(trip));
+      setSettledFare(Number(trip.fare_amount_etb).toFixed(2));
       setShowSettlementModal(true);
       updateActiveTripId(null);
-      setActiveTrip(null);
-    } catch (e) {
-      console.error("End ride error:", e);
-      setSettledFare(fare);
-      setShowSettlementModal(true);
-      updateActiveTripId(null);
-      setActiveTrip(null);
+      setTripError(null);
+    } catch (error) {
+      console.error("Trip completion failed:", error);
+      setTripError(error instanceof Error ? error.message : "Could not complete this trip.");
+      return;
+    } finally {
+      setIsTripActionPending(false);
+    }
+
+    try {
+      const [earningsResult, trips] = await Promise.all([
+        djangoApi.getDriverEarnings(),
+        djangoApi.getTripHistory(),
+      ]);
+      setDriverEarnings(earningsResult);
+      setDriverHistory(trips.map(toDashboardTrip));
+    } catch (error) {
+      console.error("Trip completed, but driver records could not be refreshed:", error);
+      setTripError("Trip completed, but earnings and history could not be refreshed.");
     }
   };
 
   // 9. State Machine: End Delivery (Requires 4-Digit PIN)
   const handleVerifyOtpAndEndDelivery = async () => {
-    if (!activeTrip) return;
+    if (!activeTrip || !activeTripId || isTripActionPending) return;
     setOtpError("");
-
-    const correctOtp = safeString(activeTrip.deliveryOtp, "").trim();
-
-    if (correctOtp && enteredOtp.trim() !== correctOtp) {
-      setOtpError(
-        isAmharic
-          ? "የተሳሳተ ሚስጥር ቁጥር! ተቀባዩ በትክክል የሰጠዎትን 4 አሃዝ ቁጥር ያስገቡ።"
-          : "Invalid PIN! The recipient must provide the exact 4-digit security code."
-      );
-      return;
-    }
-
-    const fare = safeFare(activeTrip.fareAmount, "60");
+    setIsTripActionPending(true);
     try {
-      if (activeTripId) {
-        await update(ref(rtdb, `tripRequest/${activeTripId}`), {
-          status: "ended",
-        });
-      }
-
-      const newTotal = earnings + Number(fare);
-      setEarnings(newTotal);
-      setCompletedTripsCount((prev) => prev + 1);
-
-      update(ref(rtdb, `drivers/${driverId}`), {
-        earnings: String(newTotal),
-      }).catch((e) => console.warn("Earnings update err:", e));
-
+      await djangoApi.verifyDeliveryCode(activeTripId, enteredOtp.trim());
+      setActiveTrip({ ...activeTrip, status: "ended", deliveryOtp: "" });
       setShowOtpModal(false);
       setEnteredOtp("");
-      setSettledFare(fare);
+      setSettledFare(Number(activeTrip.fareAmount).toFixed(2));
       setShowSettlementModal(true);
       updateActiveTripId(null);
-      setActiveTrip(null);
-    } catch (e) {
-      console.error("End delivery error:", e);
-      setShowOtpModal(false);
-      setSettledFare(fare);
-      setShowSettlementModal(true);
-      updateActiveTripId(null);
-      setActiveTrip(null);
+      setTripError(null);
+    } catch (error) {
+      console.error("Delivery PIN verification failed:", error);
+      const message =
+        error instanceof Error ? error.message : "Could not verify the delivery PIN.";
+      setOtpError(message);
+      setTripError(message);
+      return;
+    } finally {
+      setIsTripActionPending(false);
+    }
+
+    try {
+      const [earningsResult, trips] = await Promise.all([
+        djangoApi.getDriverEarnings(),
+        djangoApi.getTripHistory(),
+      ]);
+      setDriverEarnings(earningsResult);
+      setDriverHistory(trips.map(toDashboardTrip));
+    } catch (error) {
+      console.error("Delivery completed, but driver records could not be refreshed:", error);
+      setTripError("Delivery completed, but earnings and history could not be refreshed.");
     }
   };
 
-  // Quick Location Relocator (For Demo testing across Debre Markos)
-  const handleRelocate = (landmark: typeof ALL_LANDMARKS[0]) => {
-    setDriverLat(landmark.latitude);
-    setDriverLng(landmark.longitude);
-
-    if (isOnline) {
-      const driverRef = ref(rtdb, `drivers/${driverId}/location`);
-      const onlineDriversRef = ref(rtdb, `onlineDrivers/${driverId}`);
-      update(driverRef, {
-        latitude: landmark.latitude,
-        longitude: landmark.longitude,
-        updatedAt: Date.now(),
-      }).catch((e) => console.warn("Relocate driver err:", e));
-      update(onlineDriversRef, {
-        latitude: landmark.latitude,
-        longitude: landmark.longitude,
-      }).catch((e) => console.warn("Relocate onlineDrivers err:", e));
+  const handleRefreshLocation = async () => {
+    if (user?.status !== "approved") {
+      setTripError("Driver location updates require an approved driver account.");
+      return;
+    }
+    try {
+      const location = await getCurrentBrowserLocation();
+      await djangoApi.updateDriverLocation(
+        isOnline,
+        location.latitude,
+        location.longitude,
+      );
+      setDriverLat(location.latitude);
+      setDriverLng(location.longitude);
+      updateUser({
+        currentLatitude: location.latitude,
+        currentLongitude: location.longitude,
+      });
+      setPresenceError(null);
+      setTripError(null);
+    } catch (error) {
+      console.error("Driver location update failed:", error);
+      setPresenceError(
+        error instanceof Error ? error.message : "Could not update driver location.",
+      );
     }
   };
 
-  // 1-Click Simulated Trip Trigger (For Testing & Live Committee Demos)
-  const handleTriggerSimulatedTrip = (type: "ride" | "delivery" = "ride") => {
-    const pickup = ALL_LANDMARKS[0]; // Piassa
-    const dropoff = ALL_LANDMARKS[8] || ALL_LANDMARKS[1]; // DMU Campus
-    const simId = `sim_trip_${Date.now()}`;
-    const simPayload = {
-      id: simId,
-      tripID: simId,
-      status: "new",
-      serviceType: type,
-      userName: type === "delivery" ? "Meron Kassa (ላኪ)" : "Dawit Bekele (ተሳፋሪ)",
-      userPhone: "+251 91 223 3445",
-      pickUpAddress: `${pickup.name} (${pickup.kebele})`,
-      pickUpLatLng: {
-        latitude: String(pickup.latitude),
-        longitude: String(pickup.longitude),
-      },
-      dropOffAddress: `${dropoff.name} (${dropoff.kebele})`,
-      dropOffLatLng: {
-        latitude: String(dropoff.latitude),
-        longitude: String(dropoff.longitude),
-      },
-      fareAmount: type === "delivery" ? "75" : "55",
-      distanceKm: "3.2",
-      travelTimeMins: "11",
-      deliveryOtp: "4892",
-      recipientPhone: type === "delivery" ? "+251 92 334 4556" : "",
-      packageNote: type === "delivery" ? "Important architectural blueprint folder" : "",
-      publishDateTime: new Date().toISOString(),
-    };
-
-    setIncomingRequest(simPayload);
-    setRequestCountdown(20);
+  const handleToggleOnline = async () => {
+    if (user?.status !== "approved" || isTripActionPending) {
+      setTripError("Only approved drivers can change their online status.");
+      return;
+    }
+    const nextIsOnline = !isOnline;
+    setIsTripActionPending(true);
+    try {
+      const location = nextIsOnline
+        ? await getCurrentBrowserLocation()
+        : null;
+      await djangoApi.updateDriverLocation(
+        nextIsOnline,
+        location?.latitude ?? driverLat ?? undefined,
+        location?.longitude ?? driverLng ?? undefined,
+      );
+      if (location) {
+        setDriverLat(location.latitude);
+        setDriverLng(location.longitude);
+        updateUser({
+          currentLatitude: location.latitude,
+          currentLongitude: location.longitude,
+        });
+      }
+      setIsOnline(nextIsOnline);
+      updateUser({ isOnline: nextIsOnline });
+      setPresenceError(null);
+      setTripError(null);
+    } catch (error) {
+      console.error("Driver online status update failed:", error);
+      setTripError(error instanceof Error ? error.message : "Could not update online status.");
+    } finally {
+      setIsTripActionPending(false);
+    }
   };
 
   return (
@@ -481,7 +516,7 @@ export default function DriverWebApp() {
               </span>
             </div>
             <p className="text-[11px] font-mono text-zinc-400">
-              {safeString(user?.name, "Abebe Worku (አበበ ወርቁ)")} • {safeString(user?.plateNumber, "3-12890 AM")}
+              {safeString(user?.name, "Driver")} • {safeString(user?.plateNumber, "Vehicle not set")}
             </p>
           </div>
         </div>
@@ -489,7 +524,8 @@ export default function DriverWebApp() {
         {/* Online Duty Status Switcher */}
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setIsOnline(!isOnline)}
+            onClick={handleToggleOnline}
+            disabled={user?.status !== "approved" || isTripActionPending}
             className={`px-4 py-2 border-3 border-black font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-all ${
               isOnline
                 ? "bg-[#10B981] text-black shadow-[3px_3px_0px_#FFFFFF]"
@@ -525,8 +561,8 @@ export default function DriverWebApp() {
         {/* Left Side: Driver Map Viewport */}
         <div className="md:col-span-7 lg:col-span-8 h-full relative min-h-[350px]">
           <DriverMap
-            driverLat={driverLat}
-            driverLng={driverLng}
+            driverLat={driverLat ?? undefined}
+            driverLng={driverLng ?? undefined}
             pickupLat={
               activeTrip?.pickUpLatLng?.latitude
                 ? Number(activeTrip.pickUpLatLng.latitude)
@@ -562,25 +598,36 @@ export default function DriverWebApp() {
             </button>
 
             {/* Quick Relocator Dropdown */}
-            <select
-              onChange={(e) => {
-                const lm = ALL_LANDMARKS.find((l) => l.id === e.target.value);
-                if (lm) handleRelocate(lm);
-              }}
+            <button
+              onClick={handleRefreshLocation}
+              disabled={user?.status !== "approved"}
               className="bg-black text-white px-3 py-1.5 border-2 border-black shadow-[3px_3px_0px_#000000] uppercase focus:outline-none"
             >
-              <option value="">{isAmharic ? "📍 ቦታ ቀይር (Simulate)" : "📍 Relocate Bajaj"}</option>
-              {ALL_LANDMARKS.slice(0, 10).map((lm) => (
-                <option key={lm.id} value={lm.id}>
-                  {lm.name} ({lm.kebele})
-                </option>
-              ))}
-            </select>
+              {isAmharic ? "📍 GPS ቦታ አድስ" : "📍 Refresh GPS"}
+            </button>
           </div>
         </div>
 
         {/* Right Side: Driver Meter & Shift Command Console */}
         <div className="md:col-span-5 lg:col-span-4 h-full bg-zinc-950 border-t-4 md:border-t-0 md:border-l-4 border-black p-5 sm:p-6 overflow-y-auto space-y-5">
+          {user?.status !== "approved" && (
+            <p className="border border-amber-700 bg-amber-950/60 p-3 text-xs text-amber-200">
+              {isAmharic
+                ? "የአሽከርካሪ መለያዎ በማዘጋጃ ቤት ግምገማ ላይ ነው። ከፀደቀ በኋላ ጉዞዎችን መቀበል ይችላሉ።"
+                : "Driver approval is pending. You can receive trips after the municipality approves your account."}
+            </p>
+          )}
+          {tripError && (
+            <p role="alert" className="border border-red-800 bg-red-950/60 p-3 text-xs text-red-200">
+              {tripError}
+            </p>
+          )}
+          {presenceError && (
+            <p role="alert" className="border border-amber-800 bg-amber-950/60 p-3 text-xs text-amber-200">
+              Driver availability is not refreshing: {presenceError}
+            </p>
+          )}
+
           {/* Shift Telemetry & Earnings Hub */}
           <div className="grid grid-cols-2 gap-3">
             <div className="border-3 border-black bg-black p-3.5 shadow-[4px_4px_0px_#10B981]">
@@ -588,9 +635,9 @@ export default function DriverWebApp() {
                 {isAmharic ? "የዛሬ ገቢ (Today)" : "Today's Earnings"}
               </span>
               <span className="text-2xl font-black text-emerald-400 tracking-tight block">
-                ETB {earnings}.00
+                ETB {(driverEarnings?.today.earnings_etb ?? 0).toFixed(2)}
               </span>
-              <span className="text-[10px] font-mono text-zinc-500">Gross Calibrated</span>
+              <span className="text-[10px] font-mono text-zinc-500">Recorded fare total</span>
             </div>
 
             <div className="border-3 border-black bg-black p-3.5 shadow-[4px_4px_0px_#FFC72C]">
@@ -598,9 +645,11 @@ export default function DriverWebApp() {
                 {isAmharic ? "የተጠናቀቁ ጉዞዎች" : "Trips Finished"}
               </span>
               <span className="text-2xl font-black text-[#FFC72C] tracking-tight block">
-                {completedTripsCount}
+                {driverEarnings?.today.trips ?? 0}
               </span>
-              <span className="text-[10px] font-mono text-zinc-500">5.0 ★ Rating</span>
+              <span className="text-[10px] font-mono text-zinc-500">
+                {user?.rating || "—"} ★ Rating
+              </span>
             </div>
           </div>
 
@@ -634,7 +683,7 @@ export default function DriverWebApp() {
                 <p className="text-xs font-mono text-zinc-400 mt-1">
                   Fare Quote:{" "}
                   <span className="text-emerald-400 font-bold">
-                    ETB {safeFare(activeTrip.fareAmount)}.00
+                    ETB {safeFare(activeTrip.fareAmount)}
                   </span>{" "}
                   • ~{safeString(activeTrip.travelTimeMins, "10")} mins
                 </p>
@@ -647,16 +696,18 @@ export default function DriverWebApp() {
                     {safeString(activeTrip.userName, "Passenger")}
                   </span>
                   <span className="text-xs font-mono text-zinc-400">
-                    {safeString(activeTrip.userPhone, "+251 91 123 4567")}
+                    {safeString(activeTrip.userPhone, "Phone unavailable")}
                   </span>
                 </div>
-                <a
-                  href={`tel:${safeString(activeTrip.userPhone, "+251911223344")}`}
-                  className="px-3 py-1.5 border border-black bg-[#FFC72C] text-black font-black text-xs uppercase flex items-center gap-1 shadow-[2px_2px_0px_#FFFFFF]"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>Call</span>
-                </a>
+                {activeTrip.userPhone && (
+                  <a
+                    href={`tel:${activeTrip.userPhone}`}
+                    className="px-3 py-1.5 border border-black bg-[#FFC72C] text-black font-black text-xs uppercase flex items-center gap-1 shadow-[2px_2px_0px_#FFFFFF]"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Call</span>
+                  </a>
+                )}
               </div>
 
               {/* Locations Route Details */}
@@ -704,6 +755,7 @@ export default function DriverWebApp() {
                 {activeTrip.status === "accepted" && (
                   <button
                     onClick={handleArrivedAtPickup}
+                    disabled={isTripActionPending}
                     className="w-full py-3.5 bg-[#FFC72C] text-black font-black text-sm uppercase tracking-wider border-3 border-black shadow-[4px_4px_0px_#FFFFFF] hover:bg-amber-400 active:translate-x-0.5 active:translate-y-0.5 transition-all"
                   >
                     {isAmharic ? "መነሻ ቦታ ደርሻለሁ / ARRIVED AT PICKUP" : "ARRIVED AT PICKUP"}
@@ -713,6 +765,7 @@ export default function DriverWebApp() {
                 {activeTrip.status === "arrived" && (
                   <button
                     onClick={handleStartTrip}
+                    disabled={isTripActionPending}
                     className="w-full py-3.5 bg-[#10B981] text-black font-black text-sm uppercase tracking-wider border-3 border-black shadow-[4px_4px_0px_#FFFFFF] hover:bg-emerald-400 active:translate-x-0.5 active:translate-y-0.5 transition-all"
                   >
                     {isAmharic ? "ጉዞ ጀምር / START TRIP" : "START TRIP (ON TRIP)"}
@@ -724,6 +777,7 @@ export default function DriverWebApp() {
                     {activeTrip.serviceType === "delivery" ? (
                       <button
                         onClick={() => setShowOtpModal(true)}
+                        disabled={isTripActionPending}
                         className="w-full py-3.5 bg-amber-400 text-black font-black text-sm uppercase tracking-wider border-3 border-black shadow-[4px_4px_0px_#FFFFFF] hover:bg-amber-300 active:translate-x-0.5 active:translate-y-0.5 transition-all flex items-center justify-center gap-2"
                       >
                         <KeyRound className="w-5 h-5" />
@@ -736,6 +790,7 @@ export default function DriverWebApp() {
                     ) : (
                       <button
                         onClick={handleEndRideTrip}
+                        disabled={isTripActionPending}
                         className="w-full py-3.5 bg-red-600 text-white font-black text-sm uppercase tracking-wider border-3 border-black shadow-[4px_4px_0px_#FFFFFF] hover:bg-red-500 active:translate-x-0.5 active:translate-y-0.5 transition-all"
                       >
                         {isAmharic
@@ -748,7 +803,7 @@ export default function DriverWebApp() {
               </div>
             </div>
           ) : (
-            /* Standby State: Listening Radar & 1-Click Simulation Toolbar */
+            /* Standby state */
             <div className="border-4 border-black bg-zinc-900 p-6 shadow-[6px_6px_0px_#000000] text-center space-y-4">
               <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60"></span>
@@ -778,41 +833,18 @@ export default function DriverWebApp() {
                 </p>
               </div>
 
-              {/* 1-Click Demonstration Actions */}
-              <div className="pt-2 border-t border-zinc-800 space-y-2">
-                <span className="font-mono text-[10px] font-black uppercase text-zinc-500 block">
-                  {isAmharic ? "ፈጣን የሙከራ ጥሪዎች (Demo Triggers)" : "Live Committee Demo Triggers"}
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => handleTriggerSimulatedTrip("ride")}
-                    className="p-2 border-2 border-black bg-emerald-600 hover:bg-emerald-500 text-black font-black text-[11px] uppercase shadow-[2px_2px_0px_#FFFFFF] flex items-center justify-center gap-1 active:translate-x-0.5 active:translate-y-0.5 transition-all"
-                  >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>{isAmharic ? "የሰው ጉዞ ጥራ" : "Test Ride"}</span>
-                  </button>
-                  <button
-                    onClick={() => handleTriggerSimulatedTrip("delivery")}
-                    className="p-2 border-2 border-black bg-amber-400 hover:bg-amber-300 text-black font-black text-[11px] uppercase shadow-[2px_2px_0px_#FFFFFF] flex items-center justify-center gap-1 active:translate-x-0.5 active:translate-y-0.5 transition-all"
-                  >
-                    <Package className="w-3.5 h-3.5" />
-                    <span>{isAmharic ? "የእቃ ጥሪ" : "Test Parcel"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Vetted Municipal Badge */}
+              {/* Approval state from the driver's actual account */}
               <div className="p-3 border-2 border-black bg-black font-mono text-xs text-left space-y-1">
-                <div className="flex items-center gap-1.5 text-emerald-400 font-bold">
+                <div className={`flex items-center gap-1.5 font-bold ${user?.status === "approved" ? "text-emerald-400" : "text-amber-300"}`}>
                   <ShieldCheck className="w-4 h-4" />
                   <span>
-                    {isAmharic
-                      ? "የማዘጋጃ ቤት የተረጋገጠ አሽከርካሪ"
-                      : "Municipal Certified Bajaj Operator"}
+                    {user?.status === "approved"
+                      ? (isAmharic ? "የማዘጋጃ ቤት የፀደቀ አሽከርካሪ" : "Municipally approved driver")
+                      : (isAmharic ? "የአሽከርካሪ ማረጋገጫ በመጠባበቅ ላይ" : "Driver approval pending")}
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-400">
-                  Kebele ID Verified • Libre #3-12890 AM • Realtime GeoFire Telemetry Active
+                  {user?.kebele || ""}
                 </p>
               </div>
             </div>
@@ -821,23 +853,29 @@ export default function DriverWebApp() {
           {/* Shift Details Feed */}
           <div className="border-t-2 border-zinc-800 pt-4 space-y-2">
             <span className="font-mono text-xs font-black uppercase text-[#10B981] block">
-              {isAmharic ? "የዛሬ የተጠናቀቁ ጉዞዎች (Shift Feed)" : "Today's Shift Log"}
+              {isAmharic ? "የቅርብ ጊዜ ጉዞዎች" : "Recent Trips"}
             </span>
             <div className="space-y-2 font-mono text-xs">
-              <div className="p-2.5 bg-black border-2 border-black flex justify-between items-center">
-                <div>
-                  <span className="font-bold text-white block">Piassa ➔ DMU Gate</span>
-                  <span className="text-[10px] text-zinc-500">14:20 • Passenger Ride</span>
+              {driverHistory.slice(0, 3).map((trip) => (
+                <div key={trip.id} className="p-2.5 bg-black border-2 border-black flex justify-between items-center gap-2">
+                  <div className="min-w-0">
+                    <span className="font-bold text-white block truncate">
+                      {trip.pickUpAddress} ➔ {trip.dropOffAddress}
+                    </span>
+                    <span className="text-[10px] text-zinc-500">
+                      {new Date(trip.createdAt).toLocaleString()} • {trip.serviceType}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-emerald-400 font-bold">
+                    ETB {Number(trip.fareAmount).toFixed(2)}
+                  </span>
                 </div>
-                <span className="text-emerald-400 font-bold">+ETB 45.00</span>
-              </div>
-              <div className="p-2.5 bg-black border-2 border-black flex justify-between items-center">
-                <div>
-                  <span className="font-bold text-white block">Gojjam Ber ➔ Hospital</span>
-                  <span className="text-[10px] text-zinc-500">13:05 • Parcel Handshake</span>
-                </div>
-                <span className="text-emerald-400 font-bold">+ETB 60.00</span>
-              </div>
+              ))}
+              {driverHistory.length === 0 && (
+                <p className="text-xs text-zinc-500">
+                  Completed trips will appear here after they are recorded by Django.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -865,7 +903,7 @@ export default function DriverWebApp() {
                 Municipal Calibrated Fare
               </span>
               <div className="text-4xl font-black text-emerald-400 my-1">
-                ETB {safeFare(incomingRequest.fareAmount)}.00
+                ETB {safeFare(incomingRequest.fareAmount)}
               </div>
               <span className="font-mono text-xs text-zinc-300">
                 ~{safeString(incomingRequest.distanceKm, "3.2")} km •{" "}
@@ -911,6 +949,7 @@ export default function DriverWebApp() {
 
               <button
                 onClick={handleAcceptTrip}
+                disabled={isTripActionPending}
                 className="py-3 border-2 border-black bg-[#10B981] text-black font-black text-xs uppercase shadow-[2px_2px_0px_#FFFFFF] hover:bg-emerald-400 active:translate-x-0.5 active:translate-y-0.5 transition-all flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
@@ -969,6 +1008,7 @@ export default function DriverWebApp() {
 
             <button
               onClick={handleVerifyOtpAndEndDelivery}
+              disabled={isTripActionPending}
               className="w-full py-3.5 bg-[#10B981] text-black font-black text-sm uppercase tracking-wider border-2 border-black shadow-[3px_3px_0px_#FFFFFF] hover:bg-emerald-400 transition-all"
             >
               {isAmharic ? "አረጋግጥና አስረክብ / VERIFY & DELIVER" : "VERIFY & DELIVER PARCEL"}
@@ -987,11 +1027,11 @@ export default function DriverWebApp() {
 
             <div>
               <h3 className="text-2xl font-black uppercase tracking-tight text-white">
-                {isAmharic ? "ክፍያ ተሰብስቧል!" : "Fare Collected!"}
+                {isAmharic ? "ጉዞው ተጠናቋል!" : "Trip Completed!"}
               </h3>
               <p className="text-zinc-400 text-xs mt-1">
                 {isAmharic
-                  ? "ጉዞው በተሳካ ሁኔታ ተጠናቋል። ገቢዎ ወደ ሂሳብዎ ተጨምሯል።"
+                  ? "የጉዞ ማጠናቀቂያ ተመዝግቧል። ውጫዊ ክፍያ በመተግበሪያው አልተረጋገጠም።"
                   : "Trip marked completed and added to your daily earnings."}
               </p>
             </div>
@@ -999,9 +1039,13 @@ export default function DriverWebApp() {
             <div className="p-4 border-2 border-black bg-zinc-900 font-mono space-y-1">
               <span className="text-xs uppercase text-zinc-400">Earnings Credited:</span>
               <div className="text-4xl font-black text-emerald-400">
-                ETB {settledFare}.00
+                ETB {settledFare}
               </div>
-              <span className="text-[11px] text-zinc-400">Settled via Cash / Telebirr</span>
+              <span className="text-[11px] text-zinc-400">
+                {isAmharic
+                  ? "የክፍያ ማረጋገጫ በተሳፋሪው ተመዝግቧል፤ ውጫዊ ዝውውር አልተረጋገጠም።"
+                  : "Payment confirmation is passenger-reported; external transfers are not verified."}
+              </span>
             </div>
 
             <button

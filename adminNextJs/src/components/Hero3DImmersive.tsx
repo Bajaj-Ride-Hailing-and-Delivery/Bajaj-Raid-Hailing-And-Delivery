@@ -18,7 +18,7 @@ import {
 interface Hero3DImmersiveProps {
   isDarkMode: boolean;
   isAmharic: boolean;
-  activeFleetCount: number;
+  activeFleetCount: number | null;
   onOpenAuth: () => void;
   t: (key: string) => string;
 }
@@ -26,7 +26,7 @@ interface Hero3DImmersiveProps {
 export default function Hero3DImmersive({
   isDarkMode,
   isAmharic,
-  activeFleetCount = 14,
+  activeFleetCount,
   onOpenAuth,
   t,
 }: Hero3DImmersiveProps) {
@@ -119,14 +119,17 @@ export default function Hero3DImmersive({
 
         {/* Clean, Compact Telemetry Chips Row */}
         <div className="mt-10 p-3 sm:px-6 sm:py-3 bg-black/75 backdrop-blur-md border-3 border-black shadow-[6px_6px_0px_#000000] flex flex-wrap items-center justify-center gap-4 sm:gap-6 font-mono text-xs font-black text-white">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 bg-emerald-400 border border-black rounded-full animate-ping"></span>
-            <span className="text-emerald-400">
-              {activeFleetCount} {t("heroFleetOnline")}
-            </span>
-          </div>
-
-          <div className="h-4 w-px bg-zinc-700 hidden sm:block"></div>
+          {activeFleetCount !== null && (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 bg-emerald-400 border border-black rounded-full animate-ping"></span>
+                <span className="text-emerald-400">
+                  {activeFleetCount} {t("heroFleetOnline")}
+                </span>
+              </div>
+              <div className="h-4 w-px bg-zinc-700 hidden sm:block"></div>
+            </>
+          )}
 
           <div className="flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-[#FFC72C]" />
@@ -144,7 +147,7 @@ export default function Hero3DImmersive({
 
           <div className="flex items-center gap-1.5 text-amber-300">
             <BadgeDollarSign className="w-4 h-4 text-[#FFC72C]" />
-            <span>ETB 15.00/KM {isAmharic ? "ታሪፍ" : "TARIFF"}</span>
+            <span>{isAmharic ? "የዋጋ ግምት" : "FARE ESTIMATE"}</span>
           </div>
         </div>
 

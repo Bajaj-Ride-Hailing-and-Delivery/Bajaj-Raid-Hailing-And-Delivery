@@ -231,7 +231,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                       } else {
                                         // Get user data from database if not blocked
                                         await authProvider
-                                            .getUserDataFromFirebaseDatabase();
+                                            .loadDriverProfile();
 
                                         // Check if driver's profile is complete
                                         bool isDriverComplete =

@@ -6,6 +6,18 @@ GitHub Actions has a successful APK-release run for commit
 current uncommitted workspace changes or Firebase Rules Emulator tests.
 Production Firebase and real-device workflows remain unverified.
 
+> **Current stabilization work is in progress:** authentication defaults,
+> Decimal money fields, fare road-condition propagation, API bootstrap-route
+> removal, migrations, focused regression tests, and backend CI are being
+> updated in the workspace. These changes have not been tested or deployed,
+> and the live Swagger schema may still reflect an older deployment.
+>
+> The Next.js passenger and driver trip screens now use Django for
+> authentication, trips, earnings, driver heartbeats, and nearby-driver
+> locations. The admin overview now uses protected Django KPIs, and the public
+> landing page no longer shows administrative aggregates. These changes are
+> source-only and unverified locally under the low-RAM constraint.
+
 ## User-selected enhancements 1–19
 
 These are the current statuses for the separately selected enhancement list;
@@ -28,7 +40,7 @@ the older 1–21 roadmap below remains as historical project context.
 | 13 | Passenger loyalty | Existing configurable loyalty credit implementation retained; focused reward tests pass. |
 | 14 | Visible English/Amharic switch | Present in passenger drawer and driver settings/profile; this change adds matching English/Amharic lost-item labels. Localization getter parity was checked. |
 | 15 | Weather-based pricing | Excluded. |
-| 16 | AI route optimization | Implemented as a deterministic multi-objective optimizer with no paid AI provider. It compares Dijkstra and A* candidates using distance, travel time, peak-hour congestion, surface quality, and road condition. It exposes `POST /api/gis/optimize-route/`, updates normal trip fare estimates to use it, and retains all existing fallback routes. |
+| 16 | AI route optimization | Implemented as a deterministic multi-objective optimizer with no paid AI provider. It compares Dijkstra and A* candidates using distance, travel time, peak-hour congestion, surface quality, and road condition. It exposes `POST /api/gis/optimize-route/` as a separate endpoint; normal trip fare estimates continue to use the existing Dijkstra route. |
 | 17 | Carbon footprint | Excluded. |
 | 18 | Corporate accounts | Future work. |
 | 19 | Lost and found | Implemented with trip-participant reports, a safety-staff queue, status updates, audit events, and mobile trip-history entry points. Reporter contact details are not exposed to the other participant. |
@@ -50,7 +62,7 @@ the older 1–21 roadmap below remains as historical project context.
 | 11 | Passenger history filters | Passenger screen uses Django filters for date, trip type, payment method, status, and minimum driver rating. |
 | 12 | Scheduled rides | Passenger can choose a future pickup time; approved online drivers within 10 km receive a non-actionable heads-up 15–30 minutes ahead, and trips become available within 15 minutes of pickup. |
 | 13 | Favorite locations | Passenger can save, select, and delete favorite destinations using Django APIs. |
-| 14 | Driver demand heat map | Admin heat-map page and Django demand endpoint exist. |
+| 14 | Driver demand heat map and baseline prediction | Existing historical demand summary remains. Added a protected next-hour forecast that averages pickup requests by roughly 500 m coordinate cell for the same weekday/hour over the previous four weeks, displayed on the admin heat-map page. This is a seasonal-average baseline, not a trained ML model; CI/deployment verification is pending. |
 | 15 | Amharic UI | English/Amharic resources and persisted language selection are available in both mobile apps. Passenger and driver registration, OTP, blocked-account, profile setup, booking, destination search, history, favorites, referrals, emergency/tariff, sign-out, map, live-trip, payment, and chat screens are localized. Driver dashboard, earnings, trip history, settings/profile, help, delivery handover, maintenance, registration, profile-update, and legacy email-auth screens are localized. Default location fallbacks and retry actions are localized. Remaining non-Amharic provider/attribution labels and locale-neutral technical/currency names remain appropriate; a final hard-coded-text audit is still needed. |
 | 16 | In-app chat | Passenger and driver screens use Django polling and quick replies. Chat history is deleted on trip completion; new messages are blocked afterward. Server push alerts the other trip participant and opens chat when tapped; live delivery remains unverified. |
 | 17 | Referrals | Referral rewards are credited to both users' wallet balances and ledger; credits automatically reduce future fares, with cancellation refunds and unused-credit reconciliation after fare adjustment. |

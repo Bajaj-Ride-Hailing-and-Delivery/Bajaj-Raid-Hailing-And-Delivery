@@ -177,7 +177,7 @@ class _OTPScreenState extends State<OTPScreen> {
             );
           } else {
             // 3. Get user data from Firebase if not blocked
-            await authProvider.getUserDataFromFirebaseDatabase();
+            await authProvider.loadDriverProfile();
 
             // 4. Check if driver fields are filled
             bool isDriverComplete =

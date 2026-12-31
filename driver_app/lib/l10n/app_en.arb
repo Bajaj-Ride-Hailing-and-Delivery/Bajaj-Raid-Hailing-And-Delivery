@@ -164,6 +164,7 @@
   "carVehicle": "Car",
   "bikeVehicle": "Motorcycle",
   "autoVehicle": "Auto rickshaw",
+  "futureVehicleUnavailable": "Future work - this vehicle type is not available now. Choose Bajaj.",
   "brandField": "Brand name",
   "colorField": "Color",
   "productionYearField": "Production year",

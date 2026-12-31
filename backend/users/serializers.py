@@ -1,10 +1,29 @@
 from rest_framework import serializers
-from .models import User, DriverProfile, DriverDocument
+from django.urls import reverse
+from .models import User, DriverProfile, DriverDocument, VehicleType
+
+
+class VehicleTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VehicleType
+        fields = ('code', 'name', 'is_active', 'is_supported', 'created_at')
+        read_only_fields = ('is_supported', 'created_at')
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ('id', 'username', 'phone_number', 'full_name', 'role', 'is_approved', 'created_at')
+        fields = (
+            'id',
+            'username',
+            'phone_number',
+            'email',
+            'full_name',
+            'role',
+            'is_approved',
+            'is_active',
+            'is_temporarily_blocked',
+            'created_at',
+        )
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
@@ -14,26 +33,61 @@ class UserSerializer(serializers.ModelSerializer):
             is_owner = (request.user == instance)
             is_admin = (getattr(request.user, 'role', None) == 'admin' or request.user.is_staff)
             if not (is_owner or is_admin):
-                ret.pop('phone_number', None)
+                for field in (
+                    'phone_number',
+                    'email',
+                    'is_active',
+                    'is_temporarily_blocked',
+                ):
+                    ret.pop(field, None)
         else:
-            ret.pop('phone_number', None)
+            for field in (
+                'phone_number',
+                'email',
+                'is_active',
+                'is_temporarily_blocked',
+            ):
+                ret.pop(field, None)
         return ret
 
 
 class DriverDocumentSerializer(serializers.ModelSerializer):
+    document_file = serializers.SerializerMethodField()
+
     class Meta:
         model = DriverDocument
-        fields = ('id', 'doc_type', 'document_file', 'uploaded_at')
+        fields = (
+            'id',
+            'doc_type',
+            'document_file',
+            'document_url',
+            'document_label',
+            'uploaded_at',
+        )
+
+    def get_document_file(self, instance):
+        if not instance.document_file:
+            return None
+        url = reverse(
+            'driver_document_file',
+            kwargs={'document_id': instance.pk},
+        )
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url
 
 
 class DriverProfileSerializer(serializers.ModelSerializer):
     documents = DriverDocumentSerializer(many=True, read_only=True)
+    vehicle_type = VehicleTypeSerializer(read_only=True)
 
     class Meta:
         model = DriverProfile
         fields = (
             'id', 'user', 'full_name', 'phone_number', 'license_number',
-            'kebele_id_number', 'vehicle_plate', 'bajaj_model', 'kebele',
+            'kebele_id_number', 'address', 'date_of_birth', 'vehicle_plate',
+            'bajaj_model', 'vehicle_type', 'vehicle_color',
+            'vehicle_production_year', 'profile_photo_url', 'vehicle_photo_url',
+            'kebele',
             'is_online', 'current_latitude', 'current_longitude',
             'last_seen_at',
             'last_oil_change_date', 'vehicle_inspection_expiry',
@@ -62,6 +116,10 @@ class DriverProfileSerializer(serializers.ModelSerializer):
                 ret.pop('license_number', None)
                 ret.pop('kebele_id_number', None)
                 ret.pop('documents', None)
+                ret.pop('address', None)
+                ret.pop('date_of_birth', None)
+                ret.pop('profile_photo_url', None)
+                ret.pop('vehicle_photo_url', None)
                 if not is_assigned_passenger:
                     ret.pop('phone_number', None)
         else:
@@ -69,6 +127,10 @@ class DriverProfileSerializer(serializers.ModelSerializer):
             ret.pop('kebele_id_number', None)
             ret.pop('documents', None)
             ret.pop('phone_number', None)
+            ret.pop('address', None)
+            ret.pop('date_of_birth', None)
+            ret.pop('profile_photo_url', None)
+            ret.pop('vehicle_photo_url', None)
 
         return ret
 

@@ -40,6 +40,11 @@ urlpatterns = [
     ),
     path('admin/audit-logs/', views.admin_activity_audit, name='admin_activity_audit'),
     path('admin/demand-heatmap/', views.admin_demand_heatmap, name='admin_demand_heatmap'),
+    path(
+        'admin/demand-prediction/',
+        views.admin_demand_prediction,
+        name='admin_demand_prediction',
+    ),
     path('admin/cancellation-reviews/', views.admin_cancellation_reviews, name='admin_cancellation_reviews'),
     path(
         'admin/cancellation-reviews/<uuid:user_id>/resolve/',

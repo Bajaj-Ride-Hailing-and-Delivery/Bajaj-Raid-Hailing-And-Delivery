@@ -1,6 +1,12 @@
 # SRS vs Implementation Comparison
 ## Smart Bajaj Ride-Hailing System - Debre Markos
 
+> Historical comparison only: its analysis and status tables describe an older
+> implementation and are not current. Use `SOFTWARE_REQUIREMENTS_SPECIFICATION.md`
+> and `FIREBASE_USAGE_ANALYSIS.md` for the current source-reviewed scope and
+> database/Firebase responsibilities. Keep this file as project history; do
+> not use its completion percentages or security findings as release evidence.
+
 **Analysis Date:** December 25, 2026  
 **SRS Source:** DEBRE_MARKOS_METER_TAXI_FINAL_PROJECT_MASTER_REPORT.md (1,269 lines)  
 **Implementation:** BajajRideHalingAndDelivery folder

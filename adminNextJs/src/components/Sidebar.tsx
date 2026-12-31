@@ -19,6 +19,12 @@ import {
   Settings,
   Bell,
   ClipboardCheck,
+  Gift,
+  FileDown,
+  ScrollText,
+  ShieldAlert,
+  Gauge,
+  PackageSearch,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -27,11 +33,18 @@ const NAV_ITEMS = [
   { name: "Notifications", am: "ማሳወቂያዎች", href: "/notifications", icon: Bell },
   { name: "Live City Map", am: "የከተማ ካርታ", href: "/map", icon: Map },
   { name: "Drivers & Fleet", am: "አሽከርካሪዎች", href: "/drivers", icon: Car },
+  { name: "Vehicle Types", am: "የተሽከርካሪ ዓይነቶች", href: "/vehicle-types", icon: Car },
+  { name: "Driver Performance", am: "የአሽከርካሪ አፈጻጸም", href: "/driver-performance", icon: Gauge },
   { name: "Cancellation Reviews", am: "የስረዛ ግምገማ", href: "/cancellation-reviews", icon: ClipboardCheck },
+  { name: "Safety Alerts", am: "የደህንነት ማንቂያዎች", href: "/safety", icon: ShieldAlert },
+  { name: "Lost & Found", am: "የጠፋ እቃ", href: "/lost-and-found", icon: PackageSearch },
   { name: "Passengers", am: "ተሳፋሪዎች", href: "/passengers", icon: Users },
   { name: "Trips & Deliveries", am: "የጉዞ መዝገብ", href: "/trips", icon: Compass },
+  { name: "Reports", am: "ሪፖርቶች", href: "/reports", icon: FileDown },
+  { name: "Activity Audit", am: "የእንቅስቃሴ መዝገብ", href: "/audit-log", icon: ScrollText },
   { name: "Demand Heatmap", am: "የፍላጎት ካርታ", href: "/heatmap", icon: Flame },
   { name: "Tariff Calibration", am: "የታሪፍ ማስተካከያ", href: "/tariff", icon: BadgeDollarSign },
+  { name: "Promos & Rewards", am: "ሽልማቶች", href: "/rewards", icon: Gift },
   { name: "Settings", am: "ቅንብሮች", href: "/settings", icon: Settings },
   { name: "Public Portal", am: "የመግቢያ ገጽ", href: "/", icon: Globe },
 ];

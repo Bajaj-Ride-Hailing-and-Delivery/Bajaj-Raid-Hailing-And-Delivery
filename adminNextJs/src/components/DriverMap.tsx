@@ -5,8 +5,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 interface DriverMapProps {
-  driverLat: number;
-  driverLng: number;
+  driverLat?: number;
+  driverLng?: number;
   pickupLat?: number;
   pickupLng?: number;
   dropoffLat?: number;
@@ -16,8 +16,8 @@ interface DriverMapProps {
 }
 
 export default function DriverMap({
-  driverLat = 10.3362,
-  driverLng = 37.7292,
+  driverLat,
+  driverLng,
   pickupLat,
   pickupLng,
   dropoffLat,
@@ -48,8 +48,14 @@ export default function DriverMap({
       mapInstanceRef.current = null;
     }
 
-    const validLat = !isNaN(Number(driverLat)) && Number(driverLat) !== 0 ? Number(driverLat) : 10.3362;
-    const validLng = !isNaN(Number(driverLng)) && Number(driverLng) !== 0 ? Number(driverLng) : 37.7292;
+    const validLat =
+      typeof driverLat === "number" && Number.isFinite(driverLat)
+        ? driverLat
+        : 10.3362;
+    const validLng =
+      typeof driverLng === "number" && Number.isFinite(driverLng)
+        ? driverLng
+        : 37.7292;
 
     const map = L.map(mapContainerRef.current, {
       center: [validLat, validLng],
@@ -113,24 +119,37 @@ export default function DriverMap({
 
     const bounds: L.LatLngExpression[] = [];
 
-    const dLat = !isNaN(Number(driverLat)) && Number(driverLat) !== 0 ? Number(driverLat) : 10.3362;
-    const dLng = !isNaN(Number(driverLng)) && Number(driverLng) !== 0 ? Number(driverLng) : 37.7292;
+    const hasDriverLocation =
+      typeof driverLat === "number" &&
+      Number.isFinite(driverLat) &&
+      typeof driverLng === "number" &&
+      Number.isFinite(driverLng);
+    const dLat =
+      typeof driverLat === "number" && Number.isFinite(driverLat)
+        ? driverLat
+        : 10.3362;
+    const dLng =
+      typeof driverLng === "number" && Number.isFinite(driverLng)
+        ? driverLng
+        : 37.7292;
 
-    // 1. Driver's Bajaj Marker (Glowing Amber)
-    const driverIcon = L.divIcon({
-      className: "driver-current-pin",
-      html: `
-        <div style="background:#F59E0B; border:3px solid #000000; box-shadow:4px 4px 0px #000000; width:44px; height:44px; display:flex; align-items:center; justify-content:center; font-size:22px;">
-          🛺
-        </div>
-      `,
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
-    });
+    if (hasDriverLocation) {
+      const driverIcon = L.divIcon({
+        className: "driver-current-pin",
+        html: `
+          <div style="background:#F59E0B; border:3px solid #000000; box-shadow:4px 4px 0px #000000; width:44px; height:44px; display:flex; align-items:center; justify-content:center; font-size:22px;">
+            🛺
+          </div>
+        `,
+        iconSize: [44, 44],
+        iconAnchor: [22, 22],
+      });
 
-    const driverMarker = L.marker([dLat, dLng], { icon: driverIcon }).addTo(layerGroup);
-    driverMarker.bindPopup("<b>Your Bajaj (የእርስዎ ባጃጅ)</b><br/>Current Telemetry");
-    bounds.push([dLat, dLng]);
+      L.marker([dLat, dLng], { icon: driverIcon })
+        .addTo(layerGroup)
+        .bindPopup("<b>Your Bajaj (የእርስዎ ባጃጅ)</b><br/>Current Telemetry");
+      bounds.push([dLat, dLng]);
+    }
 
     const pLat = Number(pickupLat);
     const pLng = Number(pickupLng);
@@ -179,7 +198,7 @@ export default function DriverMap({
     }
 
     // 4. Route Navigation Line
-    if (hasPickup && hasDropoff) {
+    if (hasDriverLocation && hasPickup && hasDropoff) {
       L.polyline(
         [
           [dLat, dLng],
@@ -200,6 +219,8 @@ export default function DriverMap({
       } catch (e) {
         map.panTo([dLat, dLng]);
       }
+    } else if (bounds.length === 1) {
+      map.panTo(bounds[0]);
     } else {
       map.panTo([dLat, dLng]);
     }

@@ -1,16 +1,59 @@
 import os
-from io import StringIO
+import json
+import tempfile
+from io import BytesIO, StringIO
 from datetime import timedelta
 from decimal import Decimal
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.core.management import call_command, CommandError
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APITestCase
 from rest_framework import status
 from unittest.mock import patch
-from users.models import DriverDocument, DriverProfile, User, WalletTransaction
+from users.models import (
+    DriverDocument,
+    DriverProfile,
+    User,
+    VehicleType,
+    WalletTransaction,
+)
+
+
+DRIVER_IMAGE_FIELDS = (
+    'profile_photo',
+    'kebele_id_front',
+    'kebele_id_back',
+    'selfie_with_kebele_id',
+    'driving_license_front',
+    'driving_license_back',
+    'vehicle_photo',
+    'vehicle_libre_front',
+    'vehicle_libre_back',
+)
+
+
+def driver_image_uploads():
+    uploads = {}
+    for field in DRIVER_IMAGE_FIELDS:
+        image_buffer = BytesIO()
+        Image.new('RGB', (1, 1), color='blue').save(image_buffer, format='PNG')
+        uploads[field] = SimpleUploadedFile(
+            f'{field}.png',
+            image_buffer.getvalue(),
+            content_type='image/png',
+        )
+    return uploads
+
 
 class UserAuthSecurityTests(APITestCase):
+    def setUp(self):
+        self.media_directory = tempfile.TemporaryDirectory()
+        self.media_settings = override_settings(MEDIA_ROOT=self.media_directory.name)
+        self.media_settings.enable()
+        self.addCleanup(self.media_settings.disable)
+        self.addCleanup(self.media_directory.cleanup)
 
     def test_passenger_registration_success(self):
         """Tests successful passenger registration."""
@@ -40,6 +83,24 @@ class UserAuthSecurityTests(APITestCase):
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_jwt_obtain_endpoint_remains_public(self):
+        User.objects.create_user(username='token-user', password='password123')
+
+        response = self.client.post(
+            '/api/auth/token/obtain/',
+            {'username': 'token-user', 'password': 'password123'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access', response.data)
+
+    def test_initial_admin_bootstrap_endpoint_is_not_registered(self):
+        response = self.client.post('/api/auth/admin/create-initial/', {}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(User.objects.filter(is_superuser=True).exists())
+
     def test_pending_driver_operational_access_blocked(self):
         """Tests that pending drivers cannot update location or turn online (403 Forbidden)."""
         # Register driver
@@ -55,7 +116,8 @@ class UserAuthSecurityTests(APITestCase):
             'vehicle_plate': '3-AM-11223',
             'bajaj_model': 'Bajaj RE 205'
         }
-        reg_resp = self.client.post(reg_url, d_data, format='json')
+        d_data.update(driver_image_uploads())
+        reg_resp = self.client.post(reg_url, d_data, format='multipart')
         token = reg_resp.data['tokens']['access']
 
         # Attempt to update location while status is pending
@@ -63,6 +125,206 @@ class UserAuthSecurityTests(APITestCase):
         loc_url = '/api/auth/driver/update-location/'
         loc_resp = self.client.post(loc_url, {'latitude': 10.3357, 'longitude': 37.7285, 'is_online': True}, format='json')
         self.assertEqual(loc_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_driver_registration_rejects_unsupported_vehicle(self):
+        response = self.client.post('/api/auth/register/', {
+            'username': 'future-car-driver',
+            'phone_number': '+251922000222',
+            'password': 'password123',
+            'full_name': 'Future Vehicle Driver',
+            'role': 'driver',
+            'vehicle_type': 'car',
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data['code'],
+            'vehicle_type_future_unavailable',
+        )
+        self.assertFalse(User.objects.filter(username='future-car-driver').exists())
+
+    def test_driver_registration_saves_supported_bajaj_type(self):
+        response = self.client.post('/api/auth/register/', {
+            'username': 'bajaj-driver',
+            'phone_number': '+251922000223',
+            'password': 'password123',
+            'full_name': 'Bajaj Driver',
+            'role': 'driver',
+            'vehicle_type': 'bajaj',
+            'bajaj_model': 'Bajaj RE 4-Stroke',
+            'vehicle_color': 'Blue',
+            'vehicle_production_year': 2024,
+            **driver_image_uploads(),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            response.data['user']['driver_profile']['vehicle_type']['code'],
+            'bajaj',
+        )
+        profile = DriverProfile.objects.get(user__username='bajaj-driver')
+        self.assertEqual(profile.bajaj_model, 'Bajaj RE 4-Stroke')
+        self.assertEqual(profile.vehicle_color, 'Blue')
+        self.assertEqual(profile.vehicle_production_year, 2024)
+        self.assertEqual(profile.documents.count(), len(DRIVER_IMAGE_FIELDS))
+        self.assertIn('/file/', profile.profile_photo_url)
+        self.assertIn('/file/', profile.vehicle_photo_url)
+
+    def test_mobile_driver_registration_can_upload_documents_after_account_creation(self):
+        response = self.client.post('/api/auth/register/', {
+            'username': 'driver-without-documents',
+            'phone_number': '+251922000225',
+            'password': 'password123',
+            'full_name': 'Driver Without Documents',
+            'role': 'driver',
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(User.objects.filter(username='driver-without-documents').exists())
+        self.assertEqual(
+            DriverProfile.objects.get(user__username='driver-without-documents').documents.count(),
+            0,
+        )
+
+    def test_web_driver_registration_rejects_partial_document_set(self):
+        image_buffer = BytesIO()
+        Image.new('RGB', (1, 1), color='blue').save(image_buffer, format='PNG')
+        response = self.client.post('/api/auth/register/', {
+            'username': 'driver-with-partial-documents',
+            'phone_number': '+251922000227',
+            'password': 'password123',
+            'full_name': 'Driver With Partial Documents',
+            'role': 'driver',
+            'profile_photo': SimpleUploadedFile(
+                'profile.png',
+                image_buffer.getvalue(),
+                content_type='image/png',
+            ),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('kebele_id_front', response.data['missing_fields'])
+        self.assertFalse(User.objects.filter(username='driver-with-partial-documents').exists())
+
+    def test_web_driver_registration_requires_documents(self):
+        response = self.client.post('/api/auth/register/', {
+            'username': 'web-driver-without-documents',
+            'phone_number': '+251922000228',
+            'password': 'password123',
+            'full_name': 'Web Driver Without Documents',
+            'role': 'driver',
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('profile_photo', response.data['missing_fields'])
+        self.assertFalse(User.objects.filter(username='web-driver-without-documents').exists())
+
+    def test_driver_document_files_require_owner_or_fleet_admin(self):
+        registration = {
+            'username': 'private-document-driver',
+            'phone_number': '+251922000226',
+            'password': 'password123',
+            'full_name': 'Private Document Driver',
+            'role': 'driver',
+            **driver_image_uploads(),
+        }
+        response = self.client.post(
+            '/api/auth/register/',
+            registration,
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        driver = User.objects.get(username='private-document-driver')
+        document = DriverDocument.objects.get(
+            driver=driver.driver_profile,
+            doc_type='kebele_id',
+            document_label='front',
+        )
+        file_url = f'/api/auth/driver/documents/{document.pk}/file/'
+
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(file_url).status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(user=driver)
+        download = self.client.get(file_url)
+        self.assertEqual(download.status_code, status.HTTP_200_OK)
+        self.assertEqual(download['Content-Type'], 'image/png')
+        self.assertEqual(b''.join(download.streaming_content)[:8], b'\x89PNG\r\n\x1a\n')
+
+        passenger = User.objects.create_user(
+            username='unrelated-document-reader',
+            password='password123',
+            role='passenger',
+        )
+        self.client.force_authenticate(user=passenger)
+        self.assertEqual(self.client.get(file_url).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_driver_can_register_owned_firebase_document_url(self):
+        driver = User.objects.create_user(
+            username='firebase-document-driver',
+            password='password123',
+            phone_number='+251922000224',
+            role='driver',
+            firebase_uid='firebase-document-owner',
+        )
+        DriverProfile.objects.create(
+            user=driver,
+            full_name='Firebase Document Driver',
+            phone_number=driver.phone_number,
+            license_number='DL-224',
+            kebele_id_number='K-224',
+            vehicle_plate='3-224',
+        )
+        self.client.force_authenticate(driver)
+
+        response = self.client.post('/api/auth/driver/documents/upload/', {
+            'doc_type': 'kebele_id',
+            'document_label': 'front',
+            'document_url': (
+                'https://firebasestorage.googleapis.com/v0/b/example/o/'
+                'firebase-document-owner%2Fdocuments%2Fkebele-front'
+                '?alt=media&token=token123'
+            ),
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        document = DriverDocument.objects.get(driver=driver.driver_profile)
+        self.assertEqual(document.document_label, 'front')
+        self.assertEqual(document.document_url, response.data['document_url'])
+        self.assertFalse(document.document_file)
+
+    def test_admin_can_add_and_deactivate_future_vehicle_type(self):
+        admin = User.objects.create_superuser(
+            username='fleet-admin',
+            password='password123',
+            email='fleet-admin@example.com',
+        )
+        self.client.force_authenticate(admin)
+
+        created = self.client.post('/api/auth/admin/vehicle-types/', {
+            'code': 'van',
+            'name': 'Van',
+            'is_active': True,
+            'is_supported': True,
+        }, format='json')
+
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(created.data['is_supported'])
+        self.assertEqual(
+            VehicleType.objects.get(code='van').is_supported,
+            False,
+        )
+
+        deactivated = self.client.delete(
+            '/api/auth/admin/vehicle-types/van/',
+        )
+
+        self.assertEqual(deactivated.status_code, status.HTTP_200_OK)
+        self.assertFalse(VehicleType.objects.get(code='van').is_active)
+        self.assertNotIn(
+            'van',
+            [item['code'] for item in self.client.get('/api/auth/vehicle-types/').data],
+        )
 
 
 class FeatureUserApiTests(APITestCase):
@@ -165,6 +427,59 @@ class FeatureUserApiTests(APITestCase):
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_nearby_drivers_only_returns_approved_recent_online_locations(self):
+        passenger = User.objects.create_user(
+            username='nearby-passenger',
+            password='password123',
+            role='passenger',
+        )
+        recent_driver = User.objects.create_user(
+            username='nearby-driver',
+            password='password123',
+            role='driver',
+            full_name='Nearby Driver',
+        )
+        recent_profile = DriverProfile.objects.create(
+            user=recent_driver,
+            full_name='Nearby Driver',
+            phone_number='+251922700701',
+            license_number='DL-701',
+            kebele_id_number='K-701',
+            vehicle_plate='3-701',
+            status='approved',
+            is_online=True,
+            current_latitude=10.3357,
+            current_longitude=37.7285,
+            last_seen_at=timezone.now(),
+        )
+        stale_driver = User.objects.create_user(
+            username='stale-nearby-driver',
+            password='password123',
+            role='driver',
+        )
+        DriverProfile.objects.create(
+            user=stale_driver,
+            full_name='Stale Driver',
+            phone_number='+251922700703',
+            license_number='DL-703',
+            kebele_id_number='K-703',
+            vehicle_plate='3-703',
+            status='approved',
+            is_online=True,
+            current_latitude=10.3358,
+            current_longitude=37.7286,
+            last_seen_at=timezone.now() - timedelta(minutes=6),
+        )
+
+        self.client.force_authenticate(passenger)
+        response = self.client.get('/api/auth/nearby-drivers/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['id'], str(recent_profile.id))
+        self.assertEqual(response.data[0]['name'], 'Nearby Driver')
+        self.assertNotIn('phone_number', response.data[0])
+
     def test_approved_driver_can_update_only_maintenance_dates(self):
         driver_user = User.objects.create_user(
             username='+251922700702',
@@ -214,6 +529,7 @@ class FeatureUserApiTests(APITestCase):
         self.client.force_authenticate(driver_user)
 
         response = self.client.patch('/api/auth/profile/', {
+            'email': 'updated.driver@example.com',
             'driver_profile': {
                 'full_name': 'Updated Driver',
                 'license_number': 'DL-701',
@@ -228,6 +544,8 @@ class FeatureUserApiTests(APITestCase):
         self.assertEqual(profile.full_name, 'Updated Driver')
         self.assertEqual(profile.license_number, 'DL-701')
         self.assertEqual(profile.kebele_id_number, 'K-701')
+        driver_user.refresh_from_db()
+        self.assertEqual(driver_user.email, 'updated.driver@example.com')
 
     @patch('users.views.firebase_auth.verify_id_token')
     def test_firebase_identity_exchange_issues_jwt(self, verify_id_token):
@@ -424,3 +742,115 @@ class MaintenanceReminderTests(TestCase):
         profile.save(update_fields=['last_oil_change_date'])
         profile.refresh_from_db()
         self.assertEqual(profile.last_oil_change_reminder_for, last_change)
+
+
+class LegacyDriverProfileImportTests(TestCase):
+    def _write_export(self, payload):
+        temporary_file = tempfile.NamedTemporaryFile(
+            mode='w',
+            encoding='utf-8',
+            suffix='.json',
+            delete=False,
+        )
+        with temporary_file:
+            json.dump(payload, temporary_file)
+        self.addCleanup(os.unlink, temporary_file.name)
+        return temporary_file.name
+
+    def test_import_command_defaults_to_a_non_mutating_dry_run(self):
+        source = self._write_export({
+            'drivers': {
+                'legacy-firebase-uid': {
+                    'id': 'legacy-firebase-uid',
+                    'name': 'Legacy Driver',
+                    'phone': '+251922800901',
+                    'email': 'legacy-driver@example.com',
+                    'car_details': {
+                        'carModel': 'Bajaj RE 4-Stroke',
+                        'carColor': 'Blue',
+                        'carNumber': '3-AM-0901',
+                    },
+                },
+            },
+        })
+        output = StringIO()
+
+        call_command('import_legacy_driver_profiles', file=source, stdout=output)
+
+        self.assertIn('DRY RUN', output.getvalue())
+        self.assertFalse(User.objects.filter(firebase_uid='legacy-firebase-uid').exists())
+
+    def test_apply_import_is_idempotent_and_preserves_approval_defaults(self):
+        source = self._write_export({
+            'drivers': {
+                'legacy-firebase-uid': {
+                    'id': 'legacy-firebase-uid',
+                    'name': 'Legacy Driver',
+                    'phone': '+251922800902',
+                    'email': 'legacy-driver@example.com',
+                    'blockStatus': 'no',
+                    'car_details': {
+                        'carModel': 'Bajaj RE 4-Stroke',
+                        'carColor': 'Blue',
+                        'carNumber': '3-AM-0902',
+                    },
+                },
+            },
+        })
+
+        call_command('import_legacy_driver_profiles', file=source, apply=True, stdout=StringIO())
+        call_command('import_legacy_driver_profiles', file=source, apply=True, stdout=StringIO())
+
+        user = User.objects.get(firebase_uid='legacy-firebase-uid')
+        profile = user.driver_profile
+        self.assertEqual(User.objects.filter(firebase_uid='legacy-firebase-uid').count(), 1)
+        self.assertEqual(user.role, 'driver')
+        self.assertFalse(user.has_usable_password())
+        self.assertFalse(user.is_approved)
+        self.assertEqual(profile.vehicle_plate, '3-AM-0902')
+        self.assertEqual(profile.bajaj_model, 'Bajaj RE 4-Stroke')
+        self.assertEqual(profile.vehicle_color, 'Blue')
+        self.assertEqual(profile.status, 'pending')
+
+    def test_import_links_an_existing_driver_by_phone_without_overwriting_data(self):
+        existing_user = User.objects.create_user(
+            username='existing-phone-driver',
+            phone_number='+251922800903',
+            password='password123',
+            role='driver',
+            full_name='Existing Django Name',
+        )
+        DriverProfile.objects.create(
+            user=existing_user,
+            full_name='Existing Profile Name',
+            phone_number=existing_user.phone_number,
+            license_number='DL-EXISTING',
+            kebele_id_number='K-EXISTING',
+            vehicle_plate='3-AM-EXISTING',
+            bajaj_model='Existing Bajaj',
+        )
+        source = self._write_export({
+            'drivers': {
+                'legacy-firebase-uid': {
+                    'id': 'legacy-firebase-uid',
+                    'name': 'Legacy Driver',
+                    'phone': existing_user.phone_number,
+                    'car_details': {
+                        'carModel': 'Legacy Bajaj',
+                        'carColor': 'Blue',
+                        'carNumber': '3-AM-0903',
+                    },
+                },
+            },
+        })
+
+        call_command('import_legacy_driver_profiles', file=source, apply=True, stdout=StringIO())
+
+        existing_user.refresh_from_db()
+        existing_user.driver_profile.refresh_from_db()
+        self.assertEqual(existing_user.firebase_uid, 'legacy-firebase-uid')
+        self.assertEqual(existing_user.full_name, 'Existing Django Name')
+        self.assertEqual(existing_user.driver_profile.full_name, 'Existing Profile Name')
+        self.assertEqual(existing_user.driver_profile.vehicle_plate, '3-AM-EXISTING')
+        self.assertEqual(existing_user.driver_profile.bajaj_model, 'Existing Bajaj')
+        self.assertEqual(existing_user.driver_profile.vehicle_color, 'Blue')

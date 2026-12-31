@@ -164,6 +164,7 @@
   "carVehicle": "መኪና",
   "bikeVehicle": "ሞተር ሳይክል",
   "autoVehicle": "ባጃጅ",
+  "futureVehicleUnavailable": "ወደፊት የሚሰራ ነው - ይህ የተሽከርካሪ አይነት አሁን አይገኝም። እባክዎ ባጃጅ ይምረጡ።",
   "brandField": "የተሽከርካሪ ስም",
   "colorField": "ቀለም",
   "productionYearField": "የተመረተበት ዓመት",

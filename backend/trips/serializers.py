@@ -43,7 +43,18 @@ class TripSerializer(serializers.ModelSerializer):
         return obj.passenger.full_name or obj.passenger.username
 
     def get_passenger_phone(self, obj):
-        return obj.passenger.phone_number or ''
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return ''
+        is_participant = (
+            obj.passenger_id == user.pk
+            or (obj.driver_id and obj.driver.user_id == user.pk)
+        )
+        is_admin = getattr(user, 'is_staff', False) or getattr(user, 'role', None) == 'admin'
+        if is_participant or is_admin:
+            return obj.passenger.phone_number or ''
+        return ''
 
     def get_driver_name(self, obj):
         return obj.driver.full_name if obj.driver else None

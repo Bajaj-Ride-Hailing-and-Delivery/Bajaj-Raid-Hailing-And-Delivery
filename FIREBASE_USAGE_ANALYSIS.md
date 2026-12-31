@@ -22,7 +22,7 @@ Current mobile RTDB paths:
 | Path | Use | Client access |
 | --- | --- | --- |
 | `/users/{firebaseUid}` | Passenger profile data used by account screens | Owner reads/writes own record |
-| `/drivers/{firebaseUid}` | Driver profile data and online/offline display status | Owner reads/writes own record |
+| `/drivers/{firebaseUid}` | Legacy driver profile records plus transient status/device-token values | Owner reads/writes own record; current driver profile uses Django |
 | `/onlineDrivers/{firebaseUid}` | Transient driver coordinates and presence | Any authenticated client reads; owner writes own record |
 
 The passenger map reads `/onlineDrivers` to display nearby drivers. The driver
@@ -38,10 +38,12 @@ use it; inspect production data and backups first.
 
 ### Firebase Storage and Cloud Messaging
 
-Firebase Storage is used for driver profile and document images. Firebase
-Cloud Messaging is used by the backend notification integration; trip
-assignment itself is discovered through the driver's authenticated Django API
-feed, which the app polls.
+Firebase Storage remains the image store for driver profile and document
+images. Django `/api/auth/profile/` stores driver profile fields, and
+`/api/auth/driver/documents/upload/` stores document metadata and the owned
+Firebase Storage URLs. Firebase Cloud Messaging is used by the backend
+notification integration; trip assignment itself is discovered through the
+driver's authenticated Django API feed, which the app polls.
 
 ## Django responsibilities
 
@@ -73,8 +75,10 @@ cases pass.
 
 ## Known boundary
 
-The account screens still read and write passenger and driver profile data in
-RTDB for compatibility. These profiles are not authoritative for trip/payment
-permissions; Django's authenticated account and role are. Migrating all
-profile reads/writes to Django is a separate cleanup from the completed
-trip-state migration.
+Passenger profile data and live driver presence still use RTDB. Existing
+`/drivers/{firebaseUid}` profile records are retained but are no longer the
+active mobile driver profile source; existing records are not automatically
+backfilled into Django. The unused legacy email/password screens under
+`driver_app/lib/authentication/` still contain RTDB-based profile operations
+and should not be reconnected without migrating them. The current mobile
+driver account flow uses Django for profile fields and document metadata.

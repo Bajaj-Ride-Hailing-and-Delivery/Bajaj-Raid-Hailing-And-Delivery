@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:driver_app/models/vehicle_type_option.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -216,17 +217,21 @@ class ApiService {
 
   // ── Driver Profile ────────────────────────────────────────────────────────
 
-  static Future<Map<String, dynamic>?> getProfile() async {
-    try {
-      final headers = await _authHeaders();
-      final response = await http
-          .get(Uri.parse('$baseUrl/auth/profile/'), headers: headers)
-          .timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      }
-    } catch (_) {}
-    return null;
+  static Future<Map<String, dynamic>> getProfile() async {
+    final headers = await _authHeaders();
+    final response = await http
+        .get(Uri.parse('$baseUrl/auth/profile/'), headers: headers)
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw StateError(
+        'Driver profile request failed (${response.statusCode}).',
+      );
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Driver profile response is invalid.');
+    }
+    return data;
   }
 
   static Future<Map<String, dynamic>> updateProfile({
@@ -263,12 +268,18 @@ class ApiService {
 
   static Future<Map<String, dynamic>> updateDriverProfile({
     String? fullName,
+    String? email,
     String? licenseNumber,
     String? kebeleIdNumber,
     String? vehicleType,
     String? vehiclePlate,
     String? vehicleColor,
     String? vehicleModel,
+    String? address,
+    String? dateOfBirth,
+    int? vehicleProductionYear,
+    String? profilePhotoUrl,
+    String? vehiclePhotoUrl,
     String? fcmToken,
     String? lastOilChangeDate,
     String? vehicleInspectionExpiry,
@@ -284,6 +295,13 @@ class ApiService {
       if (vehiclePlate != null) body['vehicle_plate_number'] = vehiclePlate;
       if (vehicleColor != null) body['vehicle_color'] = vehicleColor;
       if (vehicleModel != null) body['vehicle_model'] = vehicleModel;
+      if (address != null) body['address'] = address;
+      if (dateOfBirth != null) body['date_of_birth'] = dateOfBirth;
+      if (vehicleProductionYear != null) {
+        body['vehicle_production_year'] = vehicleProductionYear;
+      }
+      if (profilePhotoUrl != null) body['profile_photo_url'] = profilePhotoUrl;
+      if (vehiclePhotoUrl != null) body['vehicle_photo_url'] = vehiclePhotoUrl;
       if (fcmToken != null) body['fcm_token'] = fcmToken;
       if (lastOilChangeDate != null)
         body['last_oil_change_date'] = lastOilChangeDate;
@@ -291,12 +309,14 @@ class ApiService {
         body['vehicle_inspection_expiry'] = vehicleInspectionExpiry;
       if (insuranceRenewalDate != null)
         body['insurance_renewal_date'] = insuranceRenewalDate;
+      final requestBody = <String, dynamic>{'driver_profile': body};
+      if (email != null) requestBody['email'] = email;
 
       final response = await http
           .put(
             Uri.parse('$baseUrl/auth/profile/'),
             headers: headers,
-            body: jsonEncode({'driver_profile': body}),
+            body: jsonEncode(requestBody),
           )
           .timeout(const Duration(seconds: 30));
       return {
@@ -595,6 +615,48 @@ class ApiService {
         'data': {'error': 'Network error: $e'}
       };
     }
+  }
+
+  static Future<Map<String, dynamic>> saveDriverDocumentUrl({
+    required String documentType,
+    required String documentUrl,
+    required String label,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/auth/driver/documents/upload/'),
+          headers: headers,
+          body: jsonEncode({
+            'doc_type': documentType,
+            'document_url': documentUrl,
+            'document_label': label,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    return {
+      'statusCode': response.statusCode,
+      'data': jsonDecode(response.body),
+    };
+  }
+
+  static Future<List<VehicleTypeOption>> getVehicleTypes() async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/auth/vehicle-types/'))
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw StateError(
+        'Vehicle catalog request failed (${response.statusCode}).',
+      );
+    }
+    final data = jsonDecode(response.body);
+    if (data is! List) {
+      throw const FormatException('Vehicle catalog response is invalid.');
+    }
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(VehicleTypeOption.fromJson)
+        .toList();
   }
 
   // ── Landmarks ─────────────────────────────────────────────────────────────

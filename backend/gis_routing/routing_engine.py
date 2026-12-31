@@ -26,6 +26,7 @@ class DijkstraRouter:
     def __init__(self):
         self.graph = {}
         self.junctions = {}
+        self.last_road_condition = 'unknown'
         self._build_graph()
 
     def _build_graph(self):
@@ -77,6 +78,7 @@ class DijkstraRouter:
         distances[start_j_id] = 0.0
         previous = {j: None for j in self.graph}
         edge_dist = {j: 0.0 for j in self.graph}
+        edge_segments = {}
 
         pq = [(0.0, start_j_id)]
 
@@ -95,6 +97,7 @@ class DijkstraRouter:
                     distances[v] = new_time
                     previous[v] = u
                     edge_dist[v] = dist
+                    edge_segments[v] = seg
                     heapq.heappush(pq, (new_time, v))
 
         # Reconstruct path
@@ -111,6 +114,17 @@ class DijkstraRouter:
             curr = previous[curr]
 
         path.reverse()
+        condition_rank = {'good': 0, 'damaged': 1, 'rough': 2, 'poor': 3}
+        path_conditions = [
+            edge_segments[node].condition_index
+            for node in path[1:]
+            if node in edge_segments
+        ]
+        self.last_road_condition = max(
+            path_conditions,
+            key=lambda value: condition_rank.get(value, 0),
+            default='unknown',
+        )
         return distances[end_j_id], total_dist, path
 
     def calculate_route_and_fare(self, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, is_delivery=False):
@@ -132,13 +146,20 @@ class DijkstraRouter:
             dist_km = round(direct_dist / 1000.0, 2)
             est_minutes = round((dist_km / 20.0) * 60.0, 1)
 
-            fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery, duration_minutes=est_minutes)
+            self.last_road_condition = 'unknown'
+            fare_etb, surge_mult = tariff.calculate_fare(
+                dist_km,
+                is_delivery=is_delivery,
+                road_condition='unknown',
+                duration_minutes=est_minutes,
+            )
 
             return {
                 'distance_km': dist_km,
                 'duration_minutes': max(1.0, est_minutes),
                 'fare_etb': fare_etb,
                 'surge_multiplier': surge_mult,
+                'road_condition': self.last_road_condition,
                 'routing_method': 'same_junction_local_access' if start_j == end_j else 'straight_line_fallback',
                 'path_nodes': [start_j] if start_j else []
             }
@@ -149,12 +170,19 @@ class DijkstraRouter:
             direct_dist = haversine_distance_meters(pickup_lat, pickup_lng, dropoff_lat, dropoff_lng)
             dist_km = round(direct_dist / 1000.0, 2)
             est_minutes = round((dist_km / 20.0) * 60.0, 1)
-            fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery, duration_minutes=est_minutes)
+            self.last_road_condition = 'unknown'
+            fare_etb, surge_mult = tariff.calculate_fare(
+                dist_km,
+                is_delivery=is_delivery,
+                road_condition='unknown',
+                duration_minutes=est_minutes,
+            )
             return {
                 'distance_km': dist_km,
                 'duration_minutes': max(1.0, est_minutes),
                 'fare_etb': fare_etb,
                 'surge_multiplier': surge_mult,
+                'road_condition': self.last_road_condition,
                 'routing_method': 'straight_line_fallback',
                 'path_nodes': []
             }
@@ -168,13 +196,19 @@ class DijkstraRouter:
         dist_km = round(total_dist_meters / 1000.0, 2)
         est_minutes = round(total_time_sec / 60.0, 1)
 
-        fare_etb, surge_mult = tariff.calculate_fare(dist_km, is_delivery=is_delivery, duration_minutes=est_minutes)
+        fare_etb, surge_mult = tariff.calculate_fare(
+            dist_km,
+            is_delivery=is_delivery,
+            road_condition=self.last_road_condition,
+            duration_minutes=est_minutes,
+        )
 
         return {
             'distance_km': dist_km,
             'duration_minutes': max(1.0, est_minutes),
             'fare_etb': fare_etb,
             'surge_multiplier': surge_mult,
+            'road_condition': self.last_road_condition,
             'routing_method': 'dijkstra_road_network',
             'path_nodes': path_nodes
         }

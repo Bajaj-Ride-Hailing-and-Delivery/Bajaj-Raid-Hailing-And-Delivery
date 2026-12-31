@@ -5,24 +5,33 @@ from gis_routing.models import Landmark
 from django.utils import timezone
 import uuid
 import secrets
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 class Tariff(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=50, default='Standard Debre Markos Bajaj Tariff')
-    base_fare_etb = models.FloatField(default=20.0)
-    delivery_base_fare_etb = models.FloatField(default=25.0)
-    per_km_rate_etb = models.FloatField(default=10.0)
-    per_minute_rate_etb = models.FloatField(default=2.0)  # NEW: Time-based fare component (SRS FR-CORE-02)
-    min_fare_etb = models.FloatField(default=30.0)
+    base_fare_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('20.00'))
+    delivery_base_fare_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('25.00'))
+    per_km_rate_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('10.00'))
+    per_minute_rate_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('2.00'))
+    min_fare_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('30.00'))
     # Per-condition road adjustment rates (SRS FR-CORE-10)
-    good_road_adjustment_etb = models.FloatField(default=0.0)
-    rough_road_adjustment_etb = models.FloatField(default=5.0)
-    poor_road_adjustment_etb = models.FloatField(default=10.0)
+    good_road_adjustment_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    rough_road_adjustment_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('5.00'))
+    poor_road_adjustment_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('10.00'))
     # Kept for backward compatibility with existing receipts
-    road_condition_surcharge_etb = models.FloatField(default=5.0)
+    road_condition_surcharge_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('5.00'))
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def road_condition_adjustment(self, road_condition):
+        if road_condition == 'unknown':
+            return Decimal('0.00')
+        if road_condition == 'poor':
+            return self.poor_road_adjustment_etb
+        if road_condition in ('rough', 'damaged'):
+            return self.rough_road_adjustment_etb
+        return self.good_road_adjustment_etb
 
     def calculate_fare(self, distance_km, is_delivery=False, road_condition='good', is_peak_hour=False, duration_minutes=0):
         """
@@ -42,20 +51,16 @@ class Tariff(models.Model):
             tuple: (final_fare_etb, surge_multiplier)
         """
         base = self.delivery_base_fare_etb if is_delivery else self.base_fare_etb
-        dist_cost = distance_km * self.per_km_rate_etb
-        time_cost = duration_minutes * self.per_minute_rate_etb  # NEW: Time-based component
-        
-        if road_condition == 'poor':
-            surcharge = self.poor_road_adjustment_etb
-        elif road_condition in ('rough', 'damaged'):
-            surcharge = self.rough_road_adjustment_etb
-        else:
-            surcharge = self.good_road_adjustment_etb
-        
+        dist_cost = Decimal(str(distance_km)) * self.per_km_rate_etb
+        time_cost = Decimal(str(duration_minutes)) * self.per_minute_rate_etb
+        surcharge = self.road_condition_adjustment(road_condition)
         subtotal = base + dist_cost + time_cost + surcharge
-        surge_multiplier = 1.2 if is_peak_hour else 1.0
-        total = subtotal * surge_multiplier
-        return round(max(self.min_fare_etb, total), 2), surge_multiplier
+        surge_multiplier = Decimal('1.20') if is_peak_hour else Decimal('1.00')
+        total = (subtotal * surge_multiplier).quantize(
+            Decimal('0.01'),
+            rounding=ROUND_HALF_UP,
+        )
+        return max(self.min_fare_etb, total), float(surge_multiplier)
 
     def __str__(self):
         return f"Tariff {self.name} - Base: {self.base_fare_etb} ETB"
@@ -81,41 +86,60 @@ class Tariff(models.Model):
                 'suggested_fare': float
             }
         """
+        bid_amount_etb = Decimal(str(bid_amount_etb))
+        calculated_fare_etb = Decimal(str(calculated_fare_etb))
         errors = []
         warnings = []
+        if calculated_fare_etb <= 0:
+            return {
+                'valid': False,
+                'errors': ['Calculated fare must be greater than zero.'],
+                'warnings': [],
+                'suggested_fare': 0.0,
+                'min_allowed': float(self.min_fare_etb),
+                'max_allowed': 0.0,
+            }
         
         # Rule 1: Minimum fare check
         if bid_amount_etb < self.min_fare_etb:
             errors.append(f"Bid too low. Minimum fare is {self.min_fare_etb} ETB.")
         
         # Rule 2: Maximum premium check (50% above calculated fare)
-        max_allowed_bid = calculated_fare_etb * 1.5
+        max_allowed_bid = calculated_fare_etb * Decimal('1.5')
         if bid_amount_etb > max_allowed_bid:
             errors.append(f"Bid too high. Maximum allowed is {max_allowed_bid:.2f} ETB (150% of calculated fare).")
         
         # Rule 3: Increment check (must be multiple of 5 ETB)
-        if bid_amount_etb % 5 != 0:
+        if bid_amount_etb % Decimal('5') != 0:
             errors.append(f"Bid must be in 5 ETB increments (e.g., 50, 55, 60). Your bid: {bid_amount_etb} ETB.")
             # Suggest nearest valid amount
-            suggested = round(bid_amount_etb / 5) * 5
+            suggested = (
+                (bid_amount_etb / Decimal('5')).quantize(
+                    Decimal('1'),
+                    rounding=ROUND_HALF_UP,
+                ) * Decimal('5')
+            )
             warnings.append(f"Suggested: {suggested} ETB")
         
         # Warning: Bid significantly below calculated fare (more than 10% below)
-        if bid_amount_etb < calculated_fare_etb * 0.9:
+        if bid_amount_etb < calculated_fare_etb * Decimal('0.9'):
             warnings.append(f"Your bid ({bid_amount_etb} ETB) is {calculated_fare_etb - bid_amount_etb:.2f} ETB below the calculated fare. Drivers may not accept.")
         
         # Warning: Bid above calculated fare (overpaying)
         if bid_amount_etb > calculated_fare_etb:
-            premium_pct = ((bid_amount_etb / calculated_fare_etb) - 1) * 100
+            premium_pct = (
+                (bid_amount_etb / calculated_fare_etb - Decimal('1'))
+                * Decimal('100')
+            )
             warnings.append(f"You are offering {premium_pct:.0f}% more than the calculated fare. This may attract drivers faster.")
         
         return {
             'valid': len(errors) == 0,
             'errors': errors,
             'warnings': warnings,
-            'suggested_fare': calculated_fare_etb,
-            'min_allowed': self.min_fare_etb,
-            'max_allowed': max_allowed_bid
+            'suggested_fare': float(calculated_fare_etb),
+            'min_allowed': float(self.min_fare_etb),
+            'max_allowed': float(max_allowed_bid)
         }
 
     def get_valid_bid_range(self, calculated_fare_etb):
@@ -129,9 +153,17 @@ class Tariff(models.Model):
             dict: {'min': float, 'max': float, 'suggested': float}
         """
         return {
-            'min': self.min_fare_etb,
-            'max': round(calculated_fare_etb * 1.5 / 5) * 5,  # Round to nearest 5 ETB
-            'suggested': round(calculated_fare_etb / 5) * 5  # Round to nearest 5 ETB
+            'min': float(self.min_fare_etb),
+            'max': float(
+                (Decimal(str(calculated_fare_etb)) * Decimal('1.5') / Decimal('5'))
+                .quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+                * Decimal('5')
+            ),
+            'suggested': float(
+                (Decimal(str(calculated_fare_etb)) / Decimal('5'))
+                .quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+                * Decimal('5')
+            ),
         }
 
 
@@ -159,6 +191,13 @@ class Trip(models.Model):
     PAYMENT_STATUSES = (
         ('pending', 'Pending'),
         ('paid', 'Paid'),
+    )
+    ROAD_CONDITIONS = (
+        ('good', 'Good'),
+        ('damaged', 'Damaged'),
+        ('rough', 'Rough'),
+        ('poor', 'Poor'),
+        ('unknown', 'Unknown'),
     )
     FARE_ADJUSTMENT_STATUSES = (
         ('none', 'No adjustment required'),
@@ -195,9 +234,14 @@ class Trip(models.Model):
     # Metrics & Fares
     distance_km = models.FloatField(default=0.0)
     estimated_duration_minutes = models.FloatField(default=0.0)
-    fare_estimate_etb = models.FloatField(default=0.0)   # locked at booking (SRS BR-05)
-    fare_amount_etb = models.FloatField(default=0.0)     # finalised at completion
-    bid_amount_etb = models.FloatField(null=True, blank=True)
+    road_condition = models.CharField(
+        max_length=20,
+        choices=ROAD_CONDITIONS,
+        default='unknown',
+    )
+    fare_estimate_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    fare_amount_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    bid_amount_etb = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     surge_multiplier = models.FloatField(default=1.0)
     payment_method = models.CharField(max_length=20, choices=PAYMENT_METHODS, default='cash')  # STEP 4: Payment method selection
     payment_status = models.CharField(max_length=10, choices=PAYMENT_STATUSES, default='pending')
@@ -214,12 +258,12 @@ class Trip(models.Model):
     # Actual completion values and fare adjustment
     actual_distance_km = models.FloatField(null=True, blank=True)
     actual_duration_minutes = models.FloatField(null=True, blank=True)
-    fare_adjustment_etb = models.FloatField(default=0.0)
-    proposed_fare_amount_etb = models.FloatField(null=True, blank=True)
-    wallet_credit_applied_etb = models.FloatField(default=0.0)
+    fare_adjustment_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    proposed_fare_amount_etb = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    wallet_credit_applied_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     promo_code_applied = models.CharField(max_length=32, blank=True, default='')
-    promo_discount_applied_etb = models.FloatField(default=0.0)
-    passenger_payable_etb = models.FloatField(default=0.0)
+    promo_discount_applied_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    passenger_payable_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     fare_adjustment_status = models.CharField(
         max_length=10,
         choices=FARE_ADJUSTMENT_STATUSES,
@@ -232,7 +276,7 @@ class Trip(models.Model):
     scheduled_driver_notified_at = models.DateTimeField(null=True, blank=True)
     carpool_opt_in = models.BooleanField(default=False)
     insurance_opted = models.BooleanField(default=False)
-    insurance_fee_etb = models.FloatField(default=5.0)
+    insurance_fee_etb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('5.00'))
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

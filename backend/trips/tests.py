@@ -3,6 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 from rest_framework import status
 from django.utils import timezone
@@ -18,6 +19,39 @@ from trips.models import (
 )
 from trips.serializers import TripSerializer
 from gis_routing.routing_engine import DijkstraRouter
+
+
+class TariffPrecisionTests(SimpleTestCase):
+
+    def test_bid_validation_uses_decimal_arithmetic(self):
+        tariff = Tariff(min_fare_etb=Decimal('30.00'))
+
+        result = tariff.validate_bid(Decimal('60.00'), Decimal('40.00'))
+
+        self.assertTrue(result['valid'])
+        self.assertEqual(result['max_allowed'], 60.0)
+
+    def test_bid_validation_rejects_nonpositive_calculated_fare(self):
+        tariff = Tariff(min_fare_etb=Decimal('30.00'))
+
+        result = tariff.validate_bid(Decimal('30.00'), Decimal('0.00'))
+
+        self.assertFalse(result['valid'])
+        self.assertIn('greater than zero', result['errors'][0])
+
+    def test_unknown_road_condition_does_not_apply_known_road_surcharge(self):
+        tariff = Tariff(
+            base_fare_etb=Decimal('40.00'),
+            min_fare_etb=Decimal('0.00'),
+            good_road_adjustment_etb=Decimal('8.00'),
+        )
+
+        unknown_fare, _ = tariff.calculate_fare(0, road_condition='unknown')
+        good_fare, _ = tariff.calculate_fare(0, road_condition='good')
+
+        self.assertEqual(unknown_fare, Decimal('40.00'))
+        self.assertEqual(good_fare, Decimal('48.00'))
+
 
 class TripSecurityTests(APITestCase):
 
@@ -41,6 +75,25 @@ class TripSecurityTests(APITestCase):
 
         # Create Admin User
         self.admin_user = User.objects.create_superuser(username='admin_test', email='admin@test.com', password='password123', role='admin', full_name='Admin User')
+
+    def test_trip_history_requires_authentication(self):
+        response = self.client.get('/api/trips/history/')
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_admin_kpi_counts_only_recent_driver_heartbeats_as_online(self):
+        self.driver1_profile.is_online = True
+        self.driver1_profile.last_seen_at = timezone.now()
+        self.driver1_profile.save(update_fields=['is_online', 'last_seen_at'])
+        self.driver2_profile.is_online = True
+        self.driver2_profile.last_seen_at = timezone.now() - timedelta(minutes=6)
+        self.driver2_profile.save(update_fields=['is_online', 'last_seen_at'])
+
+        self.client.force_authenticate(user=self.admin_user)
+        response = self.client.get('/api/trips/admin/kpi-overview/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['online_bajajs'], 1)
 
     def test_delivery_privacy_unassigned_driver(self):
         """Tests that an unassigned driver viewing available trip feed cannot see recipient_name, recipient_phone, or delivery_code."""
@@ -66,6 +119,7 @@ class TripSecurityTests(APITestCase):
         self.assertNotIn('recipient_name', matched_item)
         self.assertNotIn('recipient_phone', matched_item)
         self.assertNotIn('delivery_code', matched_item)
+        self.assertEqual(matched_item['passenger_phone'], '')
         self.assertEqual(matched_item['package_note'], 'Handle carefully')
 
     def test_delivery_privacy_assigned_driver(self):
@@ -93,6 +147,7 @@ class TripSecurityTests(APITestCase):
         self.assertNotIn('recipient_name', matched_item)
         self.assertNotIn('recipient_phone', matched_item)
         self.assertNotIn('delivery_code', matched_item)
+        self.assertEqual(matched_item['passenger_phone'], self.passenger_a.phone_number)
 
     def test_delivery_privacy_unrelated_passenger(self):
         """Tests that an unrelated passenger cannot access Passenger A's delivery trip through history."""
@@ -508,7 +563,7 @@ class TripFeatureApiTests(APITestCase):
         self.assertGreater(trip.fare_amount_etb, 50)
         self.driver.refresh_from_db()
         fare_delta = trip.fare_amount_etb - 50
-        commission_delta = round(fare_delta * 0.10, 2)
+        commission_delta = (fare_delta * Decimal('0.10')).quantize(Decimal('0.01'))
         self.assertEqual(
             self.driver.wallet_balance_etb,
             round(original_wallet_balance + fare_delta - commission_delta, 2),
@@ -592,7 +647,10 @@ class TripFeatureApiTests(APITestCase):
             is_delivery=False,
         )['fare_etb']
         tariff = Tariff.objects.get(is_active=True)
-        bid = max(tariff.min_fare_etb, math.floor(fare * 1.5 / 5) * 5)
+        bid = max(
+            tariff.min_fare_etb,
+            math.floor(fare * Decimal('1.5') / Decimal('5')) * 5,
+        )
         response = self.client.post(
             '/api/trips/request/',
             {**request_data, 'bid_amount_etb': bid},
@@ -685,6 +743,25 @@ class TripFeatureApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
         self.assertTrue(response.data[0]['is_mine'])
+
+    def test_filtered_history_rejects_invalid_ranges(self):
+        self.client.force_authenticate(self.passenger)
+
+        invalid_filters = (
+            'start_date=not-a-date',
+            'start_date=2026-02-02&end_date=2026-02-01',
+            'min_fare=not-a-number',
+            'min_fare=20&max_fare=10',
+        )
+        for filters in invalid_filters:
+            with self.subTest(filters=filters):
+                response = self.client.get(
+                    f'/api/trips/history/filtered/?{filters}'
+                )
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_400_BAD_REQUEST,
+                )
 
     def test_scheduled_trip_creation_and_dispatch(self):
         from django.core.management import call_command

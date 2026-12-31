@@ -14,12 +14,14 @@ class ReferralPage extends StatefulWidget {
 class _ReferralPageState extends State<ReferralPage> {
   final TextEditingController _codeController = TextEditingController();
   late Future<Map<String, dynamic>> _statusFuture;
+  late Future<Map<String, dynamic>> _loyaltyFuture;
   bool _isApplying = false;
 
   @override
   void initState() {
     super.initState();
     _statusFuture = _loadStatus();
+    _loyaltyFuture = _loadLoyaltyStatus();
   }
 
   @override
@@ -34,6 +36,16 @@ class _ReferralPageState extends State<ReferralPage> {
       final data = response['data'];
       final message = data is Map ? data['error']?.toString() : null;
       throw StateError(message ?? 'referral_details_load_failed');
+    }
+    return Map<String, dynamic>.from(response['data'] as Map);
+  }
+
+  Future<Map<String, dynamic>> _loadLoyaltyStatus() async {
+    final response = await ApiService.getPassengerRewardStatus();
+    if (response['statusCode'] != 200 || response['data'] is! Map) {
+      final data = response['data'];
+      final message = data is Map ? data['error']?.toString() : null;
+      throw StateError(message ?? 'loyalty_details_load_failed');
     }
     return Map<String, dynamic>.from(response['data'] as Map);
   }
@@ -156,6 +168,39 @@ class _ReferralPageState extends State<ReferralPage> {
                   title: Text(strings.referralRewardsEarned),
                   trailing: Text('ETB $bonus'),
                 ),
+              ),
+              FutureBuilder<Map<String, dynamic>>(
+                future: _loyaltyFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Card(
+                      child: ListTile(
+                        leading: CircularProgressIndicator(),
+                      ),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return Card(
+                      child: ListTile(
+                        title: Text(strings.loyaltyRewards),
+                        subtitle: Text(strings.couldNotLoadLoyalty),
+                      ),
+                    );
+                  }
+                  final loyalty = snapshot.data!;
+                  final enabled = loyalty['loyalty_enabled'] == true;
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.stars_outlined),
+                      title: Text(strings.loyaltyRewards),
+                      subtitle: Text(
+                        enabled
+                            ? '${strings.loyaltyEarnedThisMonth}: ETB ${loyalty['loyalty_earned_this_month_etb'] ?? '0.00'} / ${loyalty['loyalty_monthly_cap_etb'] ?? '0.00'}'
+                            : strings.loyaltyProgramDisabled,
+                      ),
+                    ),
+                  );
+                },
               ),
               if (walletTransactions.isNotEmpty) ...[
                 Padding(

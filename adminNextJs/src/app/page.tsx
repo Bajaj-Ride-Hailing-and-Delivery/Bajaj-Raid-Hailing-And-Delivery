@@ -3,18 +3,16 @@
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { onValue, ref } from "firebase/database";
-import { rtdb } from "@/lib/firebase";
 import MotionGallerySlider from "@/components/MotionGallerySlider";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import UnifiedAuthModal from "@/components/UnifiedAuthModal";
 import Hero3DImmersive from "@/components/Hero3DImmersive";
+import { djangoApi, type AdminKpiOverview } from "@/lib/djangoApi";
 import {
   Car,
   ShieldCheck,
-  MapPin,
   Compass,
   Lock,
   Mail,
@@ -88,16 +86,17 @@ const LANDMARK_DIRECTORY = [
 export default function NeoBrutalistLandingPage() {
   const router = useRouter();
   const { language, setLanguage, toggleLanguage, t, faqs, isAmharic } = useLanguage();
-  const { user, role, logout, isAuthenticated } = useAuth();
+  const { user, role, logout } = useAuth();
 
   // Color Theme: Electric Blue & Obsidian Black (default)
   const [isDarkMode, setIsDarkMode] = useState(true);
 
-  // Live Stats from Firebase RTDB
-  const [activeFleetCount, setActiveFleetCount] = useState<number>(14);
-  const [totalDriversCount, setTotalDriversCount] = useState<number>(28);
-  const [totalTripsCount, setTotalTripsCount] = useState<number>(246);
-  const [totalRevenueETB, setTotalRevenueETB] = useState<number>(11420);
+  const [overview, setOverview] = useState<AdminKpiOverview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const activeFleetCount = overview?.online_bajajs ?? null;
+  const totalDriversCount = overview?.total_registered_bajajs ?? null;
+  const totalTripsCount = overview?.total_trips_recorded ?? null;
+  const totalRevenueETB = overview?.gross_platform_volume_etb ?? null;
 
   // Interactive Fare Calculator State
   const [calcServiceType, setCalcServiceType] = useState<"ride" | "parcel">("ride");
@@ -118,43 +117,33 @@ export default function NeoBrutalistLandingPage() {
   // Active App Tab State
   const [activeAppTab, setActiveAppTab] = useState<"passenger" | "driver" | "admin">("passenger");
 
-  // Subscribe to Firebase RTDB for real-time stats
   useEffect(() => {
-    try {
-      const driversRef = ref(rtdb, "drivers");
-      const unsubDrivers = onValue(driversRef, (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.val();
-          const list = Object.values(data);
-          setTotalDriversCount(list.length);
-          const online = list.filter((d: any) => d?.newTripStatus === "online" || d?.status === "online");
-          setActiveFleetCount(online.length || 14);
-        }
-      });
-
-      const tripsRef = ref(rtdb, "tripRequest");
-      const unsubTrips = onValue(tripsRef, (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.val();
-          const list = Object.values(data);
-          setTotalTripsCount(list.length);
-          let rev = 0;
-          list.forEach((t: any) => {
-            const fare = parseFloat(t?.fareAmount || t?.totalFare || 0);
-            if (!isNaN(fare)) rev += fare;
-          });
-          if (rev > 0) setTotalRevenueETB(Math.round(rev));
-        }
-      });
-
-      return () => {
-        unsubDrivers();
-        unsubTrips();
-      };
-    } catch {
-      // Fallback simulation stats
+    if (role !== "admin") {
+      setOverview(null);
+      setOverviewError(null);
+      return;
     }
-  }, []);
+    let active = true;
+    const loadOverview = async () => {
+      try {
+        const data = await djangoApi.getAdminKpiOverview();
+        if (!active) return;
+        setOverview(data);
+        setOverviewError(null);
+      } catch (error) {
+        if (!active) return;
+        setOverviewError(
+          error instanceof Error ? error.message : "Could not load municipal overview statistics.",
+        );
+      }
+    };
+    void loadOverview();
+    const interval = window.setInterval(() => void loadOverview(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [role]);
 
   // Calculate Distance & Fare between selected landmarks
   const calculatedFare = useMemo(() => {
@@ -231,11 +220,13 @@ export default function NeoBrutalistLandingPage() {
         <div className="animate-ticker flex whitespace-nowrap">
           <span className="mx-4 flex items-center gap-2">
             <span className="w-2.5 h-2.5 bg-white rounded-full inline-block animate-ping"></span>
-            {t("tickerText")} [LIVE FLEET: {activeFleetCount}]
+            {t("tickerText")}
+            {activeFleetCount !== null ? ` [LIVE FLEET: ${activeFleetCount}]` : ""}
           </span>
           <span className="mx-4 flex items-center gap-2">
             <span className="w-2.5 h-2.5 bg-white rounded-full inline-block animate-ping"></span>
-            {t("tickerText")} [LIVE FLEET: {activeFleetCount}]
+            {t("tickerText")}
+            {activeFleetCount !== null ? ` [LIVE FLEET: ${activeFleetCount}]` : ""}
           </span>
         </div>
       </div>
@@ -1189,16 +1180,24 @@ export default function NeoBrutalistLandingPage() {
       </section>
 
       {/* ============================================================== */}
-      {/* 11. PLATFORM VOLUME & REALTIME METRICS                         */}
+      {/* 11. ADMIN-ONLY PLATFORM METRICS                                */}
       {/* ============================================================== */}
+      {role === "admin" && (
       <section className={`py-24 border-b-4 border-black ${isDarkMode ? "bg-[#0A0A0A]" : "bg-amber-50/30"}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {overviewError && (
+            <p role="alert" className="mb-6 border border-red-800 bg-red-950/60 p-3 text-xs text-red-200">
+              Could not refresh municipal statistics: {overviewError}
+            </p>
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
             <div className="border-4 border-black bg-[#FFC72C] text-black p-6 shadow-[6px_6px_0px_#000000]">
               <span className="font-mono text-xs font-black uppercase tracking-wider block mb-1">
                 {isAmharic ? "ተንቀሳቃሽ ባጃጆች" : "Active Fleet"}
               </span>
-              <span className="text-4xl sm:text-5xl font-black block tracking-tight">{activeFleetCount}</span>
+              <span className="text-4xl sm:text-5xl font-black block tracking-tight">
+                {activeFleetCount ?? "—"}
+              </span>
               <span className="font-mono text-[11px] font-bold mt-2 block text-zinc-900">
                 {isAmharic ? "በመስመር ላይ ያሉ" : "Bajajs Online Now"}
               </span>
@@ -1208,36 +1207,43 @@ export default function NeoBrutalistLandingPage() {
               <span className="font-mono text-xs font-black uppercase tracking-wider block mb-1">
                 {isAmharic ? "የተመዘገቡ አሽከርካሪዎች" : "Registered Drivers"}
               </span>
-              <span className="text-4xl sm:text-5xl font-black block tracking-tight text-[#FFC72C]">{totalDriversCount}</span>
+              <span className="text-4xl sm:text-5xl font-black block tracking-tight text-[#FFC72C]">
+                {totalDriversCount ?? "—"}
+              </span>
               <span className="font-mono text-[11px] font-bold mt-2 block">
-                {isAmharic ? "ሕጋዊ ኦፕሬተሮች" : "Vetted Operators"}
+                {isAmharic ? "ሁሉም የምዝገባ ሁኔታዎች" : "All registration statuses"}
               </span>
             </div>
 
             <div className={`border-4 border-black p-6 shadow-[6px_6px_0px_#000000] ${isDarkMode ? "bg-zinc-900 text-white" : "bg-white text-black"}`}>
               <span className="font-mono text-xs font-black uppercase tracking-wider block mb-1">
-                {isAmharic ? "የተጠናቀቁ ጉዞዎች" : "Total Trips & Parcels"}
+                {isAmharic ? "ጠቅላላ ጉዞዎች" : "Trips Recorded"}
               </span>
-              <span className="text-4xl sm:text-5xl font-black block tracking-tight text-[#FFC72C]">{totalTripsCount}</span>
+              <span className="text-4xl sm:text-5xl font-black block tracking-tight text-[#FFC72C]">
+                {totalTripsCount ?? "—"}
+              </span>
               <span className="font-mono text-[11px] font-bold mt-2 block">
-                {isAmharic ? "የተጠናቀቁ ትዕዛዞች" : "Completed Orders"}
+                {isAmharic ? "ሁሉም የጉዞ ሁኔታዎች" : "All trip statuses"}
               </span>
             </div>
 
             <div className="border-4 border-black bg-[#FFC72C] text-black p-6 shadow-[6px_6px_0px_#000000]">
               <span className="font-mono text-xs font-black uppercase tracking-wider block mb-1">
-                {isAmharic ? "ጠቅላላ የገንዘብ ዝውውር" : "Platform Volume"}
+                {isAmharic ? "የተጠናቀቁ ጉዞ ክፍያዎች" : "Completed Trip Volume"}
               </span>
               <span className="text-3xl sm:text-4xl font-black block tracking-tight">
-                {isAmharic ? `${totalRevenueETB} ብር` : `ETB ${totalRevenueETB}`}
+                {isAmharic
+                  ? `${totalRevenueETB === null ? "—" : Number(totalRevenueETB).toLocaleString()} ብር`
+                  : `ETB ${totalRevenueETB === null ? "—" : Number(totalRevenueETB).toLocaleString()}`}
               </span>
               <span className="font-mono text-[11px] font-bold mt-2 block text-zinc-900">
-                {isAmharic ? "ለአሽከርካሪዎች የተከፈለ" : "Disbursed to Drivers"}
+                {isAmharic ? "የክፍያ አቅራቢ ማረጋገጫ አይደለም" : "Not provider-settled revenue"}
               </span>
             </div>
           </div>
         </div>
       </section>
+      )}
 
       {/* ============================================================== */}
       {/* 12. VOICES OF DEBRE MARKOS (CITIZEN & DRIVER TESTIMONIALS)     */}

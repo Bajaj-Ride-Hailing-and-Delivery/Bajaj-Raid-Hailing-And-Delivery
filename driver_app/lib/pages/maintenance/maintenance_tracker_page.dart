@@ -22,7 +22,7 @@ class _MaintenanceTrackerPageState extends State<MaintenanceTrackerPage> {
 
   Future<Map<String, dynamic>> _loadProfile() async {
     final profile = await ApiService.getProfile();
-    final driverProfile = profile?['driver_profile'];
+    final driverProfile = profile['driver_profile'];
     if (driverProfile is! Map<String, dynamic>) {
       throw StateError('driver_maintenance_profile_unavailable');
     }
@@ -45,34 +45,40 @@ class _MaintenanceTrackerPageState extends State<MaintenanceTrackerPage> {
     required bool allowPastDate,
   }) async {
     final strings = AppLocalizations.of(context)!;
-    final now = DateTime.now();
+    final today = DateUtils.dateOnly(DateTime.now());
     final date = await showDatePicker(
       context: context,
       initialDate:
-          currentDate != null && (allowPastDate || !currentDate.isBefore(now))
+          currentDate != null && (allowPastDate || !currentDate.isBefore(today))
               ? currentDate
-              : now,
-      firstDate: allowPastDate ? DateTime(2000) : now,
-      lastDate: allowPastDate ? now : DateTime(now.year + 10, 12, 31),
+              : today,
+      firstDate: allowPastDate ? DateTime(2000) : today,
+      lastDate: allowPastDate ? today : DateTime(today.year + 10, 12, 31),
     );
     if (date == null || !mounted) return;
 
     setState(() => _saving = true);
     final isoDate = date.toIso8601String().split('T').first;
-    final response = await ApiService.updateDriverProfile(
-      lastOilChangeDate: field == 'last_oil_change_date' ? isoDate : null,
-      vehicleInspectionExpiry:
-          field == 'vehicle_inspection_expiry' ? isoDate : null,
-      insuranceRenewalDate: field == 'insurance_renewal_date' ? isoDate : null,
-    );
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
+    try {
+      final response = await ApiService.updateDriverProfile(
+        lastOilChangeDate: field == 'last_oil_change_date' ? isoDate : null,
+        vehicleInspectionExpiry:
+            field == 'vehicle_inspection_expiry' ? isoDate : null,
+        insuranceRenewalDate:
+            field == 'insurance_renewal_date' ? isoDate : null,
+      );
+      if (!mounted) return;
+
       if (response['statusCode'] == 200) {
-        _profileFuture = _loadProfile();
+        setState(() => _profileFuture = _loadProfile());
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(strings.maintenanceDateUpdated),
+          ),
+        );
+        return;
       }
-    });
-    if (response['statusCode'] != 200) {
+
       final data = response['data'];
       final message = data is Map ? data['error']?.toString() : null;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -80,13 +86,9 @@ class _MaintenanceTrackerPageState extends State<MaintenanceTrackerPage> {
           content: Text(message ?? strings.couldNotSaveDate),
         ),
       );
-      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(strings.maintenanceDateUpdated),
-      ),
-    );
   }
 
   Widget _dateTile({
@@ -133,15 +135,26 @@ class _MaintenanceTrackerPageState extends State<MaintenanceTrackerPage> {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error.toString();
+          if (snapshot.hasError || !snapshot.hasData) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(
-                  error.contains('driver_maintenance_profile_unavailable')
-                      ? strings.couldNotLoadMaintenance
-                      : error,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      strings.couldNotLoadMaintenance,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() => _profileFuture = _loadProfile());
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: Text(strings.retry),
+                    ),
+                  ],
                 ),
               ),
             );

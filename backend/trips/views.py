@@ -1,5 +1,5 @@
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 from django.db import transaction
@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from math import asin, cos, radians, sin, sqrt
 from uuid import UUID
 
@@ -68,8 +68,15 @@ CARPOOL_ACTIVE_STATUSES = (
     'confirmed',
 )
 CARPOOL_MAX_DISTANCE_KM = 1.0
+DEMAND_FORECAST_WEEKS = 4
+DEMAND_GRID_SIZE_DEGREES = 0.005
 CARPOOL_MAX_PICKUP_TIME_DIFFERENCE = timedelta(minutes=15)
 CARPOOL_PASSENGER_CONSENT_TIMEOUT = timedelta(minutes=5)
+MONEY_QUANTUM = Decimal('0.01')
+
+
+def _money(value):
+    return Decimal(str(value)).quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
 
 
 def _distance_km(lat1, lon1, lat2, lon2):
@@ -179,9 +186,9 @@ def create_trip_request(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-    full_fare = Decimal(str(
+    full_fare = _money(
         bid_amount if bid_amount is not None else route_data['fare_etb'],
-    )).quantize(Decimal('0.01'))
+    )
     try:
         promo, promo_discount, promo_reserved_until = prepare_promo_code(
             passenger=passenger,
@@ -206,11 +213,12 @@ def create_trip_request(request):
         distance_km=route_data['distance_km'],
         estimated_duration_minutes=route_data['duration_minutes'],
         fare_estimate_etb=route_data['fare_etb'],
-        fare_amount_etb=float(full_fare),
+        fare_amount_etb=full_fare,
         bid_amount_etb=bid_amount,
         surge_multiplier=route_data['surge_multiplier'],
+        road_condition=route_data.get('road_condition', 'unknown'),
         promo_code_applied=promo.code if promo else '',
-        promo_discount_applied_etb=float(promo_discount),
+        promo_discount_applied_etb=promo_discount,
         payment_method=data['payment_method'],
         scheduled_for=data.get('scheduled_for'),
         is_scheduled=data.get('scheduled_for') is not None,
@@ -221,7 +229,9 @@ def create_trip_request(request):
         package_note=data.get('package_note', ''),
     )
     if trip.insurance_opted:
-        trip.fare_estimate_etb += trip.insurance_fee_etb
+        trip.fare_estimate_etb = _money(
+            Decimal(str(trip.fare_estimate_etb)) + trip.insurance_fee_etb,
+        )
         trip.fare_amount_etb += trip.insurance_fee_etb
         trip.save(update_fields=['fare_estimate_etb', 'fare_amount_etb'])
 
@@ -243,8 +253,8 @@ def create_trip_request(request):
             description=f'Wallet credit applied to trip {trip.id}',
             idempotency_key=f'trip:{trip.id}:wallet-credit',
         )
-    trip.wallet_credit_applied_etb = float(wallet_credit)
-    trip.passenger_payable_etb = float(payable_before_wallet - wallet_credit)
+    trip.wallet_credit_applied_etb = wallet_credit
+    trip.passenger_payable_etb = _money(payable_before_wallet - wallet_credit)
     trip.save(update_fields=[
         'wallet_credit_applied_etb',
         'passenger_payable_etb',
@@ -1103,8 +1113,10 @@ def generate_trip_receipt(request, trip_id):
 
         tariff = Tariff.objects.filter(is_active=True).first() or Tariff()
         base_fare = tariff.delivery_base_fare_etb if trip.trip_type == 'delivery' else tariff.base_fare_etb
-        dist_cost = round(trip.distance_km * tariff.per_km_rate_etb, 2)
-        road_surcharge = tariff.road_condition_surcharge_etb
+        dist_cost = _money(
+            Decimal(str(trip.distance_km)) * tariff.per_km_rate_etb,
+        )
+        road_surcharge = tariff.road_condition_adjustment(trip.road_condition)
 
         return Response({
             'receipt_header': 'SMART BAJAJ DEBRE MARKOS MUNICIPAL FARE RECEIPT',
@@ -1118,6 +1130,7 @@ def generate_trip_receipt(request, trip_id):
             'dropoff_landmark': trip.dropoff_landmark_name,
             'distance_km': trip.distance_km,
             'estimated_duration_minutes': trip.estimated_duration_minutes,
+            'road_condition': trip.road_condition,
             'itemized_fare_breakdown': {
                 'base_fare_etb': base_fare,
                 'distance_cost_etb': dist_cost,
@@ -1210,8 +1223,8 @@ def cancel_trip(request, trip_id):
             description=f'Wallet credit refunded for cancelled trip {trip.id}',
             idempotency_key=f'trip:{trip.id}:wallet-credit-refund',
         )
-        trip.wallet_credit_applied_etb = 0.0
-        trip.passenger_payable_etb = 0.0
+        trip.wallet_credit_applied_etb = Decimal('0.00')
+        trip.passenger_payable_etb = Decimal('0.00')
 
     release_promo_for_trip(trip)
     role_str = 'passenger' if is_passenger else 'driver'
@@ -1443,11 +1456,130 @@ def admin_demand_heatmap(request):
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticated, CanViewOperationalData])
+def admin_demand_prediction(request):
+    """Forecast next-hour pickup demand using the previous four matching weeks."""
+    local_now = timezone.localtime(timezone.now())
+    forecast_start = local_now.replace(
+        minute=0,
+        second=0,
+        microsecond=0,
+    ) + timedelta(hours=1)
+    forecast_end = forecast_start + timedelta(hours=1)
+
+    requests_by_cell = {}
+    historical_periods = []
+    historical_request_count = 0
+    periods_with_data = 0
+    available_periods = 0
+    first_trip_at = Trip.objects.order_by('created_at').values_list(
+        'created_at',
+        flat=True,
+    ).first()
+
+    for weeks_ago in range(1, DEMAND_FORECAST_WEEKS + 1):
+        sample_start = forecast_start - timedelta(weeks=weeks_ago)
+        sample_end = sample_start + timedelta(hours=1)
+        if first_trip_at is None or sample_start < first_trip_at:
+            historical_periods.append({
+                'start': sample_start.isoformat(),
+                'end': sample_end.isoformat(),
+                'available': False,
+                'request_count': None,
+            })
+            continue
+
+        period_count = 0
+
+        sample_trips = Trip.objects.filter(
+            created_at__gte=sample_start,
+            created_at__lt=sample_end,
+        ).values_list('pickup_latitude', 'pickup_longitude')
+        for latitude, longitude in sample_trips.iterator():
+            cell = (
+                int(latitude // DEMAND_GRID_SIZE_DEGREES),
+                int(longitude // DEMAND_GRID_SIZE_DEGREES),
+            )
+            requests_by_cell[cell] = requests_by_cell.get(cell, 0) + 1
+            period_count += 1
+
+        historical_request_count += period_count
+        periods_with_data += int(period_count > 0)
+        available_periods += 1
+        historical_periods.append({
+            'start': sample_start.isoformat(),
+            'end': sample_end.isoformat(),
+            'available': True,
+            'request_count': period_count,
+        })
+
+    average_periods = available_periods or 1
+    hotspots = []
+    for (latitude_cell, longitude_cell), request_count in requests_by_cell.items():
+        predicted_requests = round(
+            request_count / average_periods,
+            1,
+        )
+        hotspots.append({
+            'lat': round(
+                (latitude_cell + 0.5) * DEMAND_GRID_SIZE_DEGREES,
+                6,
+            ),
+            'lng': round(
+                (longitude_cell + 0.5) * DEMAND_GRID_SIZE_DEGREES,
+                6,
+            ),
+            'historical_request_count': request_count,
+            'predicted_requests': predicted_requests,
+            'demand_level': (
+                'High' if predicted_requests > 10
+                else 'Moderate' if predicted_requests > 3
+                else 'Low'
+            ),
+        })
+    hotspots.sort(
+        key=lambda hotspot: (
+            -hotspot['predicted_requests'],
+            hotspot['lat'],
+            hotspot['lng'],
+        ),
+    )
+
+    return Response({
+        'method': 'same_weekday_hour_historical_average',
+        'forecast_period': {
+            'start': forecast_start.isoformat(),
+            'end': forecast_end.isoformat(),
+        },
+        'history_weeks': DEMAND_FORECAST_WEEKS,
+        'history_periods_available': available_periods,
+        'history_periods_with_requests': periods_with_data,
+        'historical_requests': historical_request_count,
+        'predicted_total_requests': round(
+            historical_request_count / average_periods
+            if available_periods
+            else 0,
+            1,
+        ),
+        'hotspots': hotspots,
+        'historical_periods': historical_periods,
+        'notice': (
+            'Historical average baseline; this is not a trained machine-learning model.'
+            if available_periods == DEMAND_FORECAST_WEEKS
+            else 'Limited history: only complete matching periods since the first recorded trip are averaged.'
+        ),
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
 @permission_classes([IsAuthenticated, CanViewReports])
 def admin_kpi_overview(request):
     """Returns overview KPI metrics for the Municipal Admin Dashboard (Protected: Admin Only)."""
     total_drivers = DriverProfile.objects.count()
-    online_drivers = DriverProfile.objects.filter(is_online=True).count()
+    online_drivers = DriverProfile.objects.filter(
+        is_online=True,
+        last_seen_at__gte=timezone.now() - timedelta(minutes=5),
+    ).count()
     pending_drivers = DriverProfile.objects.filter(status='pending').count()
     flagged_drivers = DriverProfile.objects.filter(is_flagged_for_review=True).count()
 
@@ -1607,11 +1739,31 @@ def admin_tariff_management(request):
         return Response(TariffSerializer(tariff).data, status=status.HTTP_200_OK)
 
     elif request.method == 'POST':
-        tariff.base_fare_etb = float(request.data.get('base_fare_etb', tariff.base_fare_etb))
-        tariff.delivery_base_fare_etb = float(request.data.get('delivery_base_fare_etb', tariff.delivery_base_fare_etb))
-        tariff.per_km_rate_etb = float(request.data.get('per_km_rate_etb', tariff.per_km_rate_etb))
-        tariff.min_fare_etb = float(request.data.get('min_fare_etb', tariff.min_fare_etb))
-        tariff.road_condition_surcharge_etb = float(request.data.get('road_condition_surcharge_etb', tariff.road_condition_surcharge_etb))
+        for field in (
+            'base_fare_etb',
+            'delivery_base_fare_etb',
+            'per_km_rate_etb',
+            'per_minute_rate_etb',
+            'min_fare_etb',
+            'good_road_adjustment_etb',
+            'rough_road_adjustment_etb',
+            'poor_road_adjustment_etb',
+            'road_condition_surcharge_etb',
+        ):
+            if field in request.data:
+                try:
+                    value = _money(request.data[field])
+                except (ArithmeticError, TypeError, ValueError):
+                    return Response(
+                        {'error': f'{field} must be a valid non-negative ETB amount.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if value < 0:
+                    return Response(
+                        {'error': f'{field} must not be negative.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                setattr(tariff, field, value)
         tariff.save()
         record_activity(
             request,
@@ -1624,7 +1776,11 @@ def admin_tariff_management(request):
                     'base_fare_etb',
                     'delivery_base_fare_etb',
                     'per_km_rate_etb',
+                    'per_minute_rate_etb',
                     'min_fare_etb',
+                    'good_road_adjustment_etb',
+                    'rough_road_adjustment_etb',
+                    'poor_road_adjustment_etb',
                     'road_condition_surcharge_etb',
                 }
             )},
@@ -1976,11 +2132,16 @@ def get_bid_range(request):
         )
     
     try:
-        calculated_fare = float(calculated_fare)
-    except ValueError:
+        calculated_fare = Decimal(calculated_fare)
+    except (InvalidOperation, TypeError, ValueError):
         return Response(
             {'error': 'calculated_fare must be a valid number'},
             status=status.HTTP_400_BAD_REQUEST
+        )
+    if not calculated_fare.is_finite() or calculated_fare < 0:
+        return Response(
+            {'error': 'calculated_fare must be a finite non-negative amount'},
+            status=status.HTTP_400_BAD_REQUEST,
         )
     
     tariff = Tariff.objects.filter(is_active=True).first()
@@ -2028,10 +2189,9 @@ def recalculate_fare(request, trip_id):
                 'adjustment_pending_confirmation': True,
                 'original_fare': trip.fare_amount_etb,
                 'new_fare': trip.proposed_fare_amount_etb,
-                'adjustment': round(
+                'adjustment': _money(
                     (trip.proposed_fare_amount_etb or trip.fare_amount_etb)
                     - trip.fare_amount_etb,
-                    2,
                 ),
                 'reason': 'Passenger confirmation is pending.',
             })
@@ -2069,6 +2229,7 @@ def recalculate_fare(request, trip_id):
     new_fare, surge = tariff.calculate_fare(
         actual_distance,
         is_delivery=trip.trip_type == 'delivery',
+        road_condition=trip.road_condition,
         duration_minutes=actual_duration,
         is_peak_hour=timezone.now().hour in range(7, 10) or timezone.now().hour in range(16, 20),
     )
@@ -2108,7 +2269,7 @@ def recalculate_fare(request, trip_id):
         'adjustment_pending_confirmation': adjusted,
         'original_fare': original,
         'new_fare': new_fare,
-        'adjustment': round(new_fare - original, 2) if adjusted else 0.0,
+        'adjustment': _money(new_fare - original) if adjusted else Decimal('0.00'),
         'reason': 'Actual route differed significantly from estimate' if adjusted else 'Actual fare within acceptable range',
     })
 
@@ -2142,9 +2303,8 @@ def confirm_fare_adjustment(request, trip_id):
     if action == 'accept':
         original_fare = trip.fare_amount_etb
         trip.fare_amount_etb = trip.proposed_fare_amount_etb
-        trip.fare_adjustment_etb = round(
+        trip.fare_adjustment_etb = _money(
             trip.proposed_fare_amount_etb - original_fare,
-            2,
         )
         trip.fare_adjustment_status = 'accepted'
         discounted_fare = max(
@@ -2153,7 +2313,7 @@ def confirm_fare_adjustment(request, trip_id):
                 trip.promo_discount_applied_etb,
                 trip.fare_amount_etb,
             ),
-            0.0,
+            Decimal('0.00'),
         )
         if trip.wallet_credit_applied_etb > discounted_fare:
             passenger = User.objects.select_for_update().get(
@@ -2171,37 +2331,36 @@ def confirm_fare_adjustment(request, trip_id):
                 description=f'Unused wallet credit refunded for trip {trip.id}',
                 idempotency_key=f'trip:{trip.id}:wallet-credit-adjustment-refund',
             )
-            trip.wallet_credit_applied_etb = discounted_fare
+            trip.wallet_credit_applied_etb = _money(discounted_fare)
         if trip.driver_id and trip.fare_adjustment_etb:
             driver = DriverProfile.objects.select_for_update().get(
                 pk=trip.driver_id,
             )
-            commission_delta = round(trip.fare_adjustment_etb * 0.10, 2)
-            driver.wallet_balance_etb = round(
+            commission_delta = _money(
+                trip.fare_adjustment_etb * Decimal('0.10'),
+            )
+            driver.wallet_balance_etb = _money(
                 driver.wallet_balance_etb
                 + trip.fare_adjustment_etb
                 - commission_delta,
-                2,
             )
-            driver.total_commission_paid_etb = round(
+            driver.total_commission_paid_etb = _money(
                 driver.total_commission_paid_etb + commission_delta,
-                2,
             )
             driver.save(update_fields=[
                 'wallet_balance_etb',
                 'total_commission_paid_etb',
             ])
     else:
-        trip.fare_adjustment_etb = 0.0
+        trip.fare_adjustment_etb = Decimal('0.00')
         trip.fare_adjustment_status = 'rejected'
-    trip.passenger_payable_etb = round(
+    trip.passenger_payable_etb = _money(
         max(
             trip.fare_amount_etb
             - min(trip.promo_discount_applied_etb, trip.fare_amount_etb)
             - trip.wallet_credit_applied_etb,
-            0.0,
-        ),
-        2,
+            Decimal('0.00'),
+        )
     )
     trip.save(update_fields=[
         'fare_amount_etb',
@@ -2267,7 +2426,6 @@ def filtered_trip_history(request):
     else:
         trips = Trip.objects.filter(passenger=user)
 
-    filters = {}
     start_date = request.query_params.get('start_date')
     end_date = request.query_params.get('end_date')
     trip_type = request.query_params.get('trip_type')
@@ -2276,10 +2434,52 @@ def filtered_trip_history(request):
     min_driver_rating = request.query_params.get('min_driver_rating')
     min_fare = request.query_params.get('min_fare')
     max_fare = request.query_params.get('max_fare')
+    parsed_start_date = parse_date(start_date) if start_date else None
+    parsed_end_date = parse_date(end_date) if end_date else None
+    if start_date and parsed_start_date is None:
+        return Response(
+            {'error': 'start_date must be a valid YYYY-MM-DD date.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if end_date and parsed_end_date is None:
+        return Response(
+            {'error': 'end_date must be a valid YYYY-MM-DD date.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if parsed_start_date and parsed_end_date and parsed_start_date > parsed_end_date:
+        return Response(
+            {'error': 'start_date must be on or before end_date.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        minimum_fare = Decimal(min_fare) if min_fare else None
+        maximum_fare = Decimal(max_fare) if max_fare else None
+    except InvalidOperation:
+        return Response(
+            {'error': 'min_fare and max_fare must be valid amounts.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if any(
+        fare is not None and (not fare.is_finite() or fare < 0)
+        for fare in (minimum_fare, maximum_fare)
+    ):
+        return Response(
+            {'error': 'min_fare and max_fare must be finite, non-negative amounts.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if (
+        minimum_fare is not None
+        and maximum_fare is not None
+        and minimum_fare > maximum_fare
+    ):
+        return Response(
+            {'error': 'min_fare must be less than or equal to max_fare.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     if start_date:
-        trips = trips.filter(created_at__date__gte=start_date)
+        trips = trips.filter(created_at__date__gte=parsed_start_date)
     if end_date:
-        trips = trips.filter(created_at__date__lte=end_date)
+        trips = trips.filter(created_at__date__lte=parsed_end_date)
     if trip_type:
         trips = trips.filter(trip_type=trip_type)
     if payment_method:
@@ -2300,21 +2500,21 @@ def filtered_trip_history(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         trips = trips.filter(driver__average_rating__gte=rating_threshold)
-    if min_fare:
-        trips = trips.filter(fare_amount_etb__gte=float(min_fare))
-    if max_fare:
-        trips = trips.filter(fare_amount_etb__lte=float(max_fare))
+    if minimum_fare is not None:
+        trips = trips.filter(fare_amount_etb__gte=minimum_fare)
+    if maximum_fare is not None:
+        trips = trips.filter(fare_amount_etb__lte=maximum_fare)
     trips = trips.select_related('passenger', 'driver', 'driver__user').order_by('-created_at')
 
     filters = {
-        'start_date': start_date,
-        'end_date': end_date,
+        'start_date': parsed_start_date,
+        'end_date': parsed_end_date,
         'trip_type': trip_type,
         'payment_method': payment_method,
         'status': trip_status,
         'min_driver_rating': min_driver_rating,
-        'min_fare': min_fare,
-        'max_fare': max_fare,
+        'min_fare': str(minimum_fare) if minimum_fare is not None else None,
+        'max_fare': str(maximum_fare) if maximum_fare is not None else None,
     }
     return Response({
         'trips': TripSerializer(trips, many=True, context={'request': request}).data,

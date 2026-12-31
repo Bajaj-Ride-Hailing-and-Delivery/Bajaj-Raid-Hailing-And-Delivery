@@ -1,15 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Sidebar from "@/components/Sidebar";
-import { djangoApi } from "@/lib/djangoApi";
-import { Car, Search, ShieldCheck, AlertOctagon, CheckCircle2, XCircle } from "lucide-react";
+import { djangoApi, type PendingDriverProfile } from "@/lib/djangoApi";
+import { Search, ShieldCheck, CheckCircle2, XCircle, Eye, X } from "lucide-react";
 
 export default function DriversPage() {
-  const [drivers, setDrivers] = useState<any[]>([]);
+  const [drivers, setDrivers] = useState<PendingDriverProfile[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [documentLoading, setDocumentLoading] = useState<string | null>(null);
+  const [documentError, setDocumentError] = useState("");
+  const [selectedDocument, setSelectedDocument] = useState<{
+    url: string;
+    label: string;
+    isObjectUrl: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (selectedDocument?.isObjectUrl) {
+        URL.revokeObjectURL(selectedDocument.url);
+      }
+    };
+  }, [selectedDocument]);
 
   const fetchPendingDrivers = async () => {
     try {
@@ -53,6 +69,33 @@ export default function DriversPage() {
       console.error("Failed to reject driver", err);
     } finally {
       setActionLoading(null);
+    }
+  };
+
+  const handleViewDocument = async (
+    documentId: string,
+    label: string,
+    fileUrl: string | null,
+    legacyUrl: string,
+  ) => {
+    setDocumentError("");
+    setDocumentLoading(documentId);
+    try {
+      const url = fileUrl
+        ? await djangoApi.getDriverDocumentBlobUrl(fileUrl)
+        : legacyUrl;
+      if (!url) throw new Error("No document file is available.");
+      setSelectedDocument({
+        url,
+        label,
+        isObjectUrl: Boolean(fileUrl),
+      });
+    } catch (error) {
+      setDocumentError(
+        error instanceof Error ? error.message : "Could not load this document.",
+      );
+    } finally {
+      setDocumentLoading(null);
     }
   };
 
@@ -143,6 +186,51 @@ export default function DriversPage() {
                   </div>
                 </div>
 
+                <section className="space-y-2 border-t-2 border-black pt-3">
+                  <h4 className="font-mono text-xs font-black uppercase text-[#FFC72C]">
+                    Submitted documents
+                  </h4>
+                  {driver.documents.length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      No documents have been uploaded.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {driver.documents.map((document) => {
+                        const label = `${document.doc_type.replaceAll("_", " ")}${
+                          document.document_label
+                            ? ` - ${document.document_label}`
+                            : ""
+                        }`;
+                        return (
+                          <button
+                            key={document.id}
+                            type="button"
+                            onClick={() =>
+                              handleViewDocument(
+                                document.id,
+                                label,
+                                document.document_file,
+                                document.document_url,
+                              )
+                            }
+                            disabled={documentLoading === document.id}
+                            className="inline-flex items-center gap-1 border border-zinc-600 px-2 py-1 text-[11px] font-bold uppercase text-zinc-200 hover:border-emerald-400 disabled:opacity-50"
+                          >
+                            <Eye className="h-3 w-3" />
+                            {documentLoading === document.id ? "Loading" : label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {documentError && (
+                    <p role="alert" className="text-xs text-rose-400">
+                      {documentError}
+                    </p>
+                  )}
+                </section>
+
                 {/* 1-Click Action Buttons */}
                 <div className="flex items-center gap-3 pt-3 border-t-2 border-black">
                   <button
@@ -167,6 +255,36 @@ export default function DriversPage() {
           </div>
         )}
       </main>
+      {selectedDocument && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedDocument.label}
+        >
+          <div className="relative max-h-full max-w-4xl border-2 border-zinc-600 bg-zinc-900 p-3">
+            <button
+              type="button"
+              onClick={() => setSelectedDocument(null)}
+              className="absolute right-2 top-2 z-10 bg-black/80 p-2 text-white"
+              aria-label="Close document preview"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <h2 className="mb-2 pr-12 font-mono text-sm font-bold uppercase text-white">
+              {selectedDocument.label}
+            </h2>
+            <Image
+              src={selectedDocument.url}
+              alt={selectedDocument.label}
+              width={1200}
+              height={900}
+              unoptimized
+              className="max-h-[80vh] max-w-full object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

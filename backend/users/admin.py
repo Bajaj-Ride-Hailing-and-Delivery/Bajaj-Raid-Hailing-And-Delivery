@@ -1,5 +1,13 @@
 from django.contrib import admin
-from .models import User, DriverProfile, DriverDocument
+from .models import User, DriverProfile, DriverDocument, VehicleType
+
+
+@admin.register(VehicleType)
+class VehicleTypeAdmin(admin.ModelAdmin):
+    list_display = ('name', 'code', 'is_active', 'is_supported')
+    list_filter = ('is_active', 'is_supported')
+    search_fields = ('name', 'code')
+    readonly_fields = ('is_supported',)
 
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):

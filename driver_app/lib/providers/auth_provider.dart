@@ -1,6 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_database/firebase_database.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -67,10 +66,6 @@ class AuthenticationProvider extends ChangeNotifier {
   }
 
   final FirebaseAuth firebaseAuth = FirebaseAuth.instance;
-  final FirebaseFirestore firebaseFirestore = FirebaseFirestore.instance;
-  final FirebaseStorage firebaseStorage = FirebaseStorage.instance;
-  final FirebaseDatabase firebaseDatabase =
-      FirebaseDatabase.instance; // Add this line
   final GoogleSignIn googleSignIn = GoogleSignIn(); // Google Sign-In instance
 
   void startLoading() {
@@ -142,7 +137,7 @@ class AuthenticationProvider extends ChangeNotifier {
     required BuildContext context,
     required String verificationId,
     required String smsCode,
-    required Function onSuccess,
+    required FutureOr<void> Function() onSuccess,
   }) async {
     _isLoading = true;
     notifyListeners();
@@ -164,7 +159,7 @@ class AuthenticationProvider extends ChangeNotifier {
           notifyListeners();
           return;
         }
-        onSuccess();
+        await onSuccess();
       }
 
       _isLoading = false;
@@ -174,89 +169,155 @@ class AuthenticationProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       commonMethods.displaySnackBar(e.toString(), context);
+    } catch (error) {
+      _isLoading = false;
+      notifyListeners();
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
     }
   }
 
 // Method to register a new user
-  void saveUserDataToFirebase({
+  void saveDriverProfile({
     required BuildContext context,
     required Driver driverModel,
     required VoidCallback onSuccess,
   }) async {
     startLoading();
-    notifyListeners();
-
     try {
-      //Save user data to Realtime Database
-      DatabaseReference usersRef =
-          firebaseDatabase.ref().child("drivers").child(driverModel.id);
-      await usersRef.set(driverModel.toMap());
       final profileResult = await ApiService.updateDriverProfile(
         fullName: '${driverModel.firstName} ${driverModel.secondName}'.trim(),
+        email: driverModel.email,
         licenseNumber: driverModel.drivingLicenseNumber,
         kebeleIdNumber: driverModel.cnicNumber,
         vehiclePlate: driverModel.vehicleInfo.registrationPlateNumber,
         vehicleModel: driverModel.vehicleInfo.brand,
+        vehicleType: driverModel.vehicleInfo.type == 'Auto' ||
+                driverModel.vehicleInfo.type == 'Bajaj'
+            ? 'bajaj'
+            : driverModel.vehicleInfo.type.toLowerCase(),
+        vehicleColor: driverModel.vehicleInfo.color,
+        vehicleProductionYear:
+            int.tryParse(driverModel.vehicleInfo.productionYear),
+        address: driverModel.address,
+        dateOfBirth: _dateOfBirthIso(driverModel.dob),
+        profilePhotoUrl: driverModel.profilePicture,
+        vehiclePhotoUrl: driverModel.vehicleInfo.vehiclePicture,
       );
-      if (profileResult['statusCode'] != 200) {
-        stopLoading();
-        commonMethods.displaySnackBar(
-          profileResult['data']?['error']?.toString() ??
-              'Could not save your driver details.',
-          context,
+      _ensureApiSuccess(profileResult, 'Could not save your driver details.');
+      final documents = <(String, String, String)>[
+        ('kebele_id', 'front', driverModel.cnicFrontImage),
+        ('kebele_id', 'back', driverModel.cnicBackImage),
+        ('selfie', 'selfie', driverModel.driverFaceWithCnic),
+        ('driving_license', 'front', driverModel.drivingLicenseFrontImage),
+        ('driving_license', 'back', driverModel.drivingLicenseBackImage),
+        (
+          'vehicle_libre',
+          'front',
+          driverModel.vehicleInfo.registrationCertificateFrontImage,
+        ),
+        (
+          'vehicle_libre',
+          'back',
+          driverModel.vehicleInfo.registrationCertificateBackImage,
+        ),
+      ];
+      for (final (type, label, url) in documents) {
+        if (url.isEmpty) continue;
+        final result = await ApiService.saveDriverDocumentUrl(
+          documentType: type,
+          documentUrl: url,
+          label: label,
         );
-        return;
+        _ensureApiSuccess(result, 'Could not save driver documents.');
       }
-      stopLoading();
       onSuccess();
-
-      // Navigate to the home page or another appropriate screen
-      // Navigator.push(context, MaterialPageRoute(builder: (c) => HomePage()));
-    } on FirebaseException catch (e) {
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
       stopLoading();
-      notifyListeners();
-      commonMethods.displaySnackBar(e.toString(), context);
     }
   }
 
-  // Method to check if user exists in Firebase Realtime Database
   Future<bool> checkUserExistByEmail(String email) async {
-    DatabaseReference usersRef = firebaseDatabase.ref().child("drivers");
-    DatabaseEvent snapshot =
-        await usersRef.orderByChild("email").equalTo(email).once();
-
-    if (snapshot.snapshot.exists) {
-      return true;
-    } else {
-      return false;
-    }
+    final profile = await ApiService.getProfile();
+    return profile['email']?.toString().toLowerCase() ==
+        email.trim().toLowerCase();
   }
 
   Future<bool> checkUserExistById() async {
-    DatabaseReference usersRef = firebaseDatabase.ref().child("drivers");
-    DatabaseEvent snapshot = await usersRef
-        .orderByChild(
-            "id") // Assuming "id" is the field where Firebase Auth ID is stored
-        .equalTo(FirebaseAuth.instance.currentUser!.uid)
-        .once();
-
-    return snapshot.snapshot.exists;
+    final profile = await ApiService.getProfile();
+    return profile['role'] == 'driver' &&
+        profile['driver_profile'] is Map<String, dynamic>;
   }
 
-  Future<void> getUserDataFromFirebaseDatabase() async {
+  Future<void> loadDriverProfile() async {
     try {
-      // Get a reference to the user's data in the Realtime Database
-      DatabaseReference driverRef = firebaseDatabase
-          .ref()
-          .child("drivers")
-          .child(firebaseAuth.currentUser!.uid);
-
-      // Fetch user data from the database
-      DataSnapshot snapshot = await driverRef.get();
-
-      if (snapshot.exists && snapshot.value != null) {
-        // Cast the snapshot value to a Map
-        Map driverData = snapshot.value as Map;
+      final userData = await ApiService.getProfile();
+      final profile = userData['driver_profile'];
+      if (profile is Map<String, dynamic>) {
+        final documents = profile['documents'] is List
+            ? (profile['documents'] as List)
+                .whereType<Map<String, dynamic>>()
+                .toList()
+            : <Map<String, dynamic>>[];
+        String documentUrl(String type, String label) {
+          for (final document in documents) {
+            if (document['doc_type'] == type &&
+                document['document_label'] == label) {
+              return (document['document_url'] ??
+                      document['document_file'] ??
+                      '')
+                  .toString();
+            }
+          }
+          return '';
+        }
+        final fullName = profile['full_name']?.toString() ?? '';
+        final nameParts = fullName.split(' ');
+        final vehicleType = profile['vehicle_type'];
+        final driverData = <String, dynamic>{
+          'id': profile['id']?.toString() ?? '',
+          'firstName': nameParts.first,
+          'secondName': nameParts.skip(1).join(' '),
+          'phoneNumber': profile['phone_number']?.toString() ?? '',
+          'address': profile['address']?.toString() ?? '',
+          'profilePicture': profile['profile_photo_url']?.toString() ?? '',
+          'dob': profile['date_of_birth']?.toString() ?? '',
+          'email': userData['email']?.toString() ?? '',
+          'cnicNumber': profile['kebele_id_number']?.toString() ?? '',
+          'cnicFrontImage': documentUrl('kebele_id', 'front'),
+          'cnicBackImage': documentUrl('kebele_id', 'back'),
+          'driverFaceWithCnic': documentUrl('selfie', 'selfie'),
+          'drivingLicenseNumber': profile['license_number']?.toString() ?? '',
+          'drivingLicenseFrontImage':
+              documentUrl('driving_license', 'front'),
+          'drivingLicenseBackImage':
+              documentUrl('driving_license', 'back'),
+          'blockStatus': profile['status'] == 'suspended' ? 'yes' : 'no',
+          'deviceToken': '',
+          'driverRattings': profile['average_rating']?.toString() ?? '0',
+          'earnings': '0',
+          'vehicleInfo': {
+            'brand': profile['bajaj_model']?.toString() ?? '',
+            'color': profile['vehicle_color']?.toString() ?? '',
+            'productionYear':
+                profile['vehicle_production_year']?.toString() ?? '',
+            'vehiclePicture': profile['vehicle_photo_url']?.toString() ?? '',
+            'type': vehicleType is Map
+                ? vehicleType['name']?.toString() ?? ''
+                : '',
+            'registrationPlateNumber':
+                profile['vehicle_plate']?.toString() ?? '',
+            'registrationCertificateFrontImage':
+                documentUrl('vehicle_libre', 'front'),
+            'registrationCertificateBackImage':
+                documentUrl('vehicle_libre', 'back'),
+          },
+        };
 
         // Retrieve individual values from the map and create the Driver object
         _driverModel = Driver(
@@ -309,107 +370,91 @@ class AuthenticationProvider extends ChangeNotifier {
         );
 
         // Print or use the driver model as needed
-        print(_driverModel);
-        _uid = _driverModel!.id;
+        _uid = firebaseAuth.currentUser?.uid;
         notifyListeners(); // Notify listeners to update the UI
       } else {
-        print("User data not found or not in the expected format.");
+        throw StateError('Driver profile is not available.');
       }
     } catch (e) {
-      print("An error occurred while fetching user data: $e");
+      debugPrint('Could not load driver profile from Django: $e');
     }
   }
 
   Future<bool> checkDriverFieldsFilled() async {
     try {
-      // Get a reference to the driver's data in the Realtime Database
-      DatabaseReference driverRef = firebaseDatabase
-          .ref()
-          .child("drivers")
-          .child(firebaseAuth.currentUser!.uid);
-
-      // Fetch user data from the database
-      DataSnapshot snapshot = await driverRef.get();
-      print(snapshot.value);
-
-      if (snapshot.exists && snapshot.value != null) {
-        // Cast the snapshot value to a Map
-        Map driverData = snapshot.value as Map;
-
-        // Retrieve individual fields and perform null checks
-        String profilePicture = driverData["profilePicture"] ?? '';
-        String firstName = driverData["firstName"] ?? '';
-        String secondName = driverData["secondName"] ?? '';
-        String phoneNumber = driverData["phoneNumber"] ?? '';
-        String dob = driverData["dob"] ?? '';
-        String email = driverData["email"] ?? '';
-        String cnicNumber = driverData["cnicNumber"] ?? '';
-        String cnicFrontImage = driverData["cnicFrontImage"] ?? '';
-        String cnicBackImage = driverData["cnicBackImage"] ?? '';
-        String driverFaceWithCnic = driverData["driverFaceWithCnic"] ?? '';
-        String drivingLicenseNumber = driverData["drivingLicenseNumber"] ?? '';
-        String drivingLicenseFrontImage =
-            driverData["drivingLicenseFrontImage"] ?? '';
-        String drivingLicenseBackImage =
-            driverData["drivingLicenseBackImage"] ?? '';
-
-        // Extract and check nested vehicle info fields
-        Map vehicleInfo = (driverData["vehicleInfo"] is Map)
-            ? driverData["vehicleInfo"]
-            : (driverData["car_details"] is Map)
-                ? driverData["car_details"]
-                : {};
-        String carBrand = vehicleInfo["brand"] ?? vehicleInfo["car_model"] ?? '';
-        String carColor = vehicleInfo["color"] ?? vehicleInfo["car_color"] ?? '';
-        String productionYear = vehicleInfo["productionYear"] ?? '2024';
-        String vehiclePicture = vehicleInfo["vehiclePicture"] ?? '';
-        String vehicleType = vehicleInfo["type"] ?? 'Bajaj';
-        String registrationPlateNumber =
-            vehicleInfo["registrationPlateNumber"] ?? vehicleInfo["car_number"] ?? '';
-        String registrationCertificateFrontImage =
-            vehicleInfo["registrationCertificateFrontImage"] ?? '';
-        String registrationCertificateBackImage =
-            vehicleInfo["registrationCertificateBackImage"] ?? '';
-
-        // Check if any of the required fields are missing or empty
-        if (profilePicture.isEmpty ||
-            firstName.isEmpty ||
-            secondName.isEmpty ||
-            phoneNumber.isEmpty ||
-            dob.isEmpty ||
-            email.isEmpty ||
-            cnicNumber.isEmpty ||
-            cnicFrontImage.isEmpty ||
-            cnicBackImage.isEmpty ||
-            driverFaceWithCnic.isEmpty ||
-            drivingLicenseNumber.isEmpty ||
-            drivingLicenseFrontImage.isEmpty ||
-            drivingLicenseBackImage.isEmpty ||
-            carBrand.isEmpty ||
-            carColor.isEmpty ||
-            productionYear.isEmpty ||
-            vehiclePicture.isEmpty ||
-            vehicleType.isEmpty ||
-            registrationPlateNumber.isEmpty ||
-            registrationCertificateFrontImage.isEmpty ||
-            registrationCertificateBackImage.isEmpty) {
-          return false; // Some fields are missing or empty
-        } else {
-          return true; // All fields are filled
-        }
-      } else {
-        print("Driver data not found or not in the expected format.");
-        return false;
-      }
+      final data = await ApiService.getProfile();
+      final profile = data['driver_profile'];
+      if (profile is! Map<String, dynamic>) return false;
+      final documents = profile['documents'] is List
+          ? (profile['documents'] as List)
+              .whereType<Map<String, dynamic>>()
+              .toList()
+          : <Map<String, dynamic>>[];
+      bool hasDocument(String type, String label) => documents.any(
+            (document) =>
+                document['doc_type'] == type &&
+                document['document_label'] == label &&
+                ((document['document_url'] ?? document['document_file'])
+                        ?.toString()
+                        .isNotEmpty ??
+                    false),
+          );
+      final vehicleType = profile['vehicle_type'];
+      return (profile['full_name']?.toString().trim().isNotEmpty ?? false) &&
+          (data['email']?.toString().trim().isNotEmpty ?? false) &&
+          (profile['phone_number']?.toString().trim().isNotEmpty ?? false) &&
+          (profile['license_number']?.toString().trim().isNotEmpty ?? false) &&
+          (profile['kebele_id_number']?.toString().trim().isNotEmpty ?? false) &&
+          (profile['address']?.toString().trim().isNotEmpty ?? false) &&
+          (profile['date_of_birth']?.toString().isNotEmpty ?? false) &&
+          (profile['profile_photo_url']?.toString().isNotEmpty ?? false) &&
+          (profile['vehicle_plate']?.toString().isNotEmpty ?? false) &&
+          (profile['bajaj_model']?.toString().isNotEmpty ?? false) &&
+          (profile['vehicle_color']?.toString().isNotEmpty ?? false) &&
+          profile['vehicle_production_year'] != null &&
+          (profile['vehicle_photo_url']?.toString().isNotEmpty ?? false) &&
+          (vehicleType is Map && vehicleType['is_supported'] == true) &&
+          hasDocument('kebele_id', 'front') &&
+          hasDocument('kebele_id', 'back') &&
+          hasDocument('selfie', 'selfie') &&
+          hasDocument('driving_license', 'front') &&
+          hasDocument('driving_license', 'back') &&
+          hasDocument('vehicle_libre', 'front') &&
+          hasDocument('vehicle_libre', 'back');
     } catch (e) {
-      print("An error occurred while checking driver fields: $e");
-      return false;
+      debugPrint('Could not validate driver profile with Django: $e');
+      rethrow;
     }
+  }
+
+  void _ensureApiSuccess(Map<String, dynamic> result, String fallback) {
+    if (result['statusCode'] == 200 || result['statusCode'] == 201) return;
+    final data = result['data'];
+    final message = data is Map ? data['error']?.toString() : null;
+    throw StateError(message ?? fallback);
+  }
+
+  String? _dateOfBirthIso(String value) {
+    final parts = value.trim().split('/');
+    if (parts.length != 3) return null;
+    final day = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final year = int.tryParse(parts[2]);
+    if (day == null || month == null || year == null) return null;
+    final date = DateTime(
+      year,
+      month,
+      day,
+    );
+    if (date.day != day || date.month != month || date.year != year) return null;
+    return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
   }
 
   // Google Sign-In method
   Future<void> signInWithGoogle(
-      BuildContext context, VoidCallback onSuccess) async {
+    BuildContext context,
+    FutureOr<void> Function() onSuccess,
+  ) async {
     startGoogleLoading();
     try {
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
@@ -439,7 +484,7 @@ class AuthenticationProvider extends ChangeNotifier {
         }
         // Handle any post sign-in logic here (e.g., saving user data)
       }
-      onSuccess();
+      await onSuccess();
     } on FirebaseAuthException catch (e) {
       if (context.mounted) {
         commonMethods.displaySnackBar(
@@ -460,42 +505,27 @@ class AuthenticationProvider extends ChangeNotifier {
 
   Future<bool> checkIfDriverIsBlocked() async {
     try {
-      // Get a reference to the user's data in the Realtime Database
-      DatabaseReference driverRef = firebaseDatabase
-          .ref()
-          .child("drivers")
-          .child(firebaseAuth.currentUser!.uid);
-
-      // Fetch user data from the database
-      DataSnapshot snapshot = await driverRef.get();
-
-      if (snapshot.exists && snapshot.value != null) {
-        // Cast the snapshot value to a Map
-        Map driverData = snapshot.value as Map;
-
-        // Check the block status
-        String blockStatus = driverData["blockStatus"] ?? 'no';
-
-        // If blockStatus is 'yes', return true (blocked)
-        if (blockStatus == 'yes') {
-          await firebaseAuth.signOut();
-          await googleSignIn.signOut();
-
-          _uid = null;
-          _isGoogleSignedIn = false;
-          notifyListeners();
-          return true;
-        } else {
-          // If blockStatus is 'no', return false (not blocked)
-          return false;
-        }
-      } else {
-        print("Driver data not found or not in the expected format.");
-        return false; // Default to not blocked if data isn't found
+      final data = await ApiService.getProfile();
+      final driverProfile = data['driver_profile'];
+      if (driverProfile is! Map<String, dynamic>) {
+        throw StateError('Driver profile is unavailable.');
       }
+      final isBlocked = data['is_active'] == false ||
+          data['is_temporarily_blocked'] == true ||
+          driverProfile['status'] == 'suspended';
+      if (!isBlocked) return false;
+
+      await firebaseAuth.signOut();
+      await googleSignIn.signOut();
+      await ApiService.clearToken();
+      _backendSessionFuture = null;
+      _uid = null;
+      _isGoogleSignedIn = false;
+      notifyListeners();
+      return true;
     } catch (e) {
-      print("An error occurred while checking block status: $e");
-      return false; // Default to not blocked in case of an error
+      debugPrint('Could not verify driver account status: $e');
+      rethrow;
     }
   }
 

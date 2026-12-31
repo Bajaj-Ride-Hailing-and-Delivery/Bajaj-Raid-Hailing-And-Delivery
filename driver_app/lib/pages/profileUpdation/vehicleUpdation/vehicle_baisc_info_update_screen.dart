@@ -18,6 +18,13 @@ final _formKey = GlobalKey<FormState>();
 class _VehicleBaiscInfoUpdateScreenState
     extends State<VehicleBaiscInfoUpdateScreen> {
   @override
+  void initState() {
+    super.initState();
+    Provider.of<RegistrationProvider>(context, listen: false)
+        .loadVehicleTypes();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context)!;
     return Consumer<RegistrationProvider>(
@@ -46,6 +53,14 @@ class _VehicleBaiscInfoUpdateScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (registrationProvider.vehicleTypesLoadError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        registrationProvider.vehicleTypesLoadError!,
+                        style: const TextStyle(color: Colors.deepOrange),
+                      ),
+                    ),
                   Container(
                     margin: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
@@ -61,67 +76,43 @@ class _VehicleBaiscInfoUpdateScreenState
                       ],
                     ),
                     child: Column(
-                      children: [
-                        CheckboxListTile(
+                      children: registrationProvider.vehicleTypes.map((type) {
+                        final icon = switch (type.code) {
+                          'car' => 'assets/vehicles/home_car.png',
+                          'bike' => 'assets/vehicles/bike.png',
+                          'bajaj' => 'assets/vehicles/auto.png',
+                          _ => 'assets/vehicles/auto.png',
+                        };
+                        final label = switch (type.code) {
+                          'car' => strings.carVehicle,
+                          'bike' => strings.bikeVehicle,
+                          'bajaj' => strings.autoVehicle,
+                          _ => type.name,
+                        };
+                        return CheckboxListTile(
                           title: Row(
                             children: [
-                              Image.asset(
-                                "assets/vehicles/home_car.png",
-                                height: 50,
-                                width: 100,
-                              ),
+                              Image.asset(icon, height: 50, width: 100),
                               const SizedBox(width: 10),
-                              Text(strings.carVehicle),
+                              Text(label),
                             ],
                           ),
-                          value: registrationProvider.selectedVehicle == "Car",
+                          value: registrationProvider.selectedVehicleTypeCode ==
+                              type.code,
                           onChanged: (bool? value) {
-                            if (value == true) {
-                              registrationProvider.setSelectedVehicle("Car");
+                            if (value == true &&
+                                !registrationProvider
+                                    .setSelectedVehicle(type.code)) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content:
+                                      Text(strings.futureVehicleUnavailable),
+                                ),
+                              );
                             }
                           },
-                        ),
-                        const SizedBox(height: 5),
-                        CheckboxListTile(
-                          title: Row(
-                            children: [
-                              Image.asset(
-                                "assets/vehicles/bike.png",
-                                height: 50,
-                                width: 100,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(strings.bikeVehicle),
-                            ],
-                          ),
-                          value: registrationProvider.selectedVehicle == "Bike",
-                          onChanged: (bool? value) {
-                            if (value == true) {
-                              registrationProvider.setSelectedVehicle("Bike");
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 5),
-                        CheckboxListTile(
-                          title: Row(
-                            children: [
-                              Image.asset(
-                                "assets/vehicles/auto.png",
-                                height: 50,
-                                width: 100,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(strings.autoVehicle),
-                            ],
-                          ),
-                          value: registrationProvider.selectedVehicle == "Auto",
-                          onChanged: (bool? value) {
-                            if (value == true) {
-                              registrationProvider.setSelectedVehicle("Auto");
-                            }
-                          },
-                        ),
-                      ],
+                        );
+                      }).toList(),
                     ),
                   ),
                   Container(

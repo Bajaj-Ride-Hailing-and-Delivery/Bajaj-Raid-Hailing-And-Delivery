@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
@@ -10,15 +9,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:driver_app/global/global.dart';
 import 'package:driver_app/methods/common_method.dart';
 import 'package:driver_app/methods/image_picker_service.dart';
-import 'package:driver_app/models/driver.dart';
-import 'package:driver_app/models/vehicleInfo.dart';
-import 'package:driver_app/pages/profile/profile_page.dart';
+import 'package:driver_app/models/vehicle_type_option.dart';
 import 'package:driver_app/providers/auth_provider.dart';
+import 'package:driver_app/services/api_service.dart';
 import 'package:http/http.dart' as http;
 
 class RegistrationProvider extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseDatabase _database = FirebaseDatabase.instance;
   final FirebaseStorage _storage = FirebaseStorage.instance;
 
   bool _isLoading = false;
@@ -34,6 +31,28 @@ class RegistrationProvider extends ChangeNotifier {
   XFile? _drivingLicenseFrontImage;
   XFile? _drivingLicenseBackImage;
   String? _selectedVehicle;
+  String? _selectedVehicleTypeCode;
+  List<VehicleTypeOption> _vehicleTypes = const [
+    VehicleTypeOption(
+      code: 'car',
+      name: 'Car',
+      isActive: true,
+      isSupported: false,
+    ),
+    VehicleTypeOption(
+      code: 'bike',
+      name: 'Bike',
+      isActive: true,
+      isSupported: false,
+    ),
+    VehicleTypeOption(
+      code: 'bajaj',
+      name: 'Bajaj',
+      isActive: true,
+      isSupported: true,
+    ),
+  ];
+  String? _vehicleTypesLoadError;
   bool _isVehicleBasicFormValid = false;
   final RegExp licenseRegExp = RegExp(r'^[A-Z]{2}-\d{2}-\d{4}$');
   XFile? _vehicleImage;
@@ -42,7 +61,6 @@ class RegistrationProvider extends ChangeNotifier {
   XFile? _vehicleRegistrationBackImage;
   bool _isDataFetched = false;
   bool get isDataFetched => _isDataFetched;
-  bool _currentDriverInfo = false;
   double _driverEarnings = 0.0;
   get driverEarnings => _driverEarnings;
 
@@ -78,6 +96,10 @@ class RegistrationProvider extends ChangeNotifier {
   XFile? get drivingLicenseBackImage => _drivingLicenseBackImage;
   bool get isVehicleBasicFormValid => _isVehicleBasicFormValid;
   String? get selectedVehicle => _selectedVehicle;
+  String? get selectedVehicleTypeCode => _selectedVehicleTypeCode;
+  List<VehicleTypeOption> get vehicleTypes =>
+      _vehicleTypes.where((type) => type.isActive).toList(growable: false);
+  String? get vehicleTypesLoadError => _vehicleTypesLoadError;
   XFile? get vehicleImage => _vehicleImage;
   bool get isVehiclePhotoAdded => _isVehiclePhotoAdded;
   XFile? get vehicleRegistrationFrontImage => _vehicleRegistrationFrontImage;
@@ -153,7 +175,7 @@ class RegistrationProvider extends ChangeNotifier {
   void checkVehicleBasicFormValidity() {
     if (_debounce?.isActive ?? false) _debounce!.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
-      _isVehicleBasicFormValid = _selectedVehicle != null &&
+      _isVehicleBasicFormValid = _selectedVehicleTypeCode != null &&
           brandController.text.isNotEmpty &&
           colorController.text.isNotEmpty &&
           numberPlateController.text.isNotEmpty &&
@@ -162,9 +184,48 @@ class RegistrationProvider extends ChangeNotifier {
     });
   }
 
-  void setSelectedVehicle(String vehicle) {
-    _selectedVehicle = vehicle;
+  bool setSelectedVehicle(String vehicle) {
+    String? code;
+    if (vehicle == 'Auto' || vehicle == 'Bajaj') {
+      code = 'bajaj';
+    } else {
+      for (final type in _vehicleTypes) {
+        if (type.code == vehicle || type.name == vehicle) {
+          code = type.code;
+          break;
+        }
+      }
+    }
+    VehicleTypeOption? selectedType;
+    for (final type in _vehicleTypes) {
+      if (type.code == code) {
+        selectedType = type;
+        break;
+      }
+    }
+    if (selectedType == null || !selectedType.isSupported) {
+      return false;
+    }
+    _selectedVehicleTypeCode = selectedType.code;
+    _selectedVehicle = selectedType.code == 'bajaj' ? 'Auto' : selectedType.name;
     checkVehicleBasicFormValidity();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> loadVehicleTypes() async {
+    try {
+      final options = await ApiService.getVehicleTypes();
+      if (options.isEmpty) {
+        throw StateError('The vehicle catalog is empty.');
+      }
+      _vehicleTypes = options;
+      _vehicleTypesLoadError = null;
+    } catch (error) {
+      _vehicleTypesLoadError =
+          'Could not refresh vehicle options; using the saved catalog.';
+      debugPrint('Could not load vehicle catalog from Django: $error');
+    }
     notifyListeners();
   }
 
@@ -305,6 +366,13 @@ class RegistrationProvider extends ChangeNotifier {
       commonMethods.displaySnackBar("Fill all the details!", context);
       return false;
     }
+    if (_selectedVehicleTypeCode != 'bajaj') {
+      commonMethods.displaySnackBar(
+        'Future work - only Bajaj registration is available now.',
+        context,
+      );
+      return false;
+    }
     try {
       startLoading();
       final profilePictureUrl =
@@ -329,41 +397,57 @@ class RegistrationProvider extends ChangeNotifier {
           await uploadImageToFirebaseStorage(
               _vehicleRegistrationBackImage, "VehicleRegistrationImages");
 
-      final driver = Driver(
-        id: _auth.currentUser!.uid,
-        profilePicture: profilePictureUrl,
-        firstName: firstNameController.text,
-        secondName: lastNameController.text,
-        phoneNumber: phoneController.text,
-        address: addressController.text,
-        dob: dobController.text,
-        email: emailController.text,
-        cnicNumber: cnicController.text, // Add these fields if required
-        cnicFrontImage: frontCnincImageUrl,
-        cnicBackImage: backCnincImageUrl,
-        driverFaceWithCnic: faceWithCnincImageUrl,
-        drivingLicenseNumber: drivingLicenseController.text,
-        drivingLicenseFrontImage: drivingLicenseFrontImageUrl,
-        drivingLicenseBackImage: drivingLicenseBackImageUrl,
-        blockStatus: "no",
-        deviceToken: '',
-        earnings: '0',
-        driverRattings: '0',
-        vehicleInfo: VehicleInfo(
-          type: selectedVehicle.toString(),
-          brand: brandController.text,
-          color: colorController.text,
-          vehiclePicture: vehicleImageUrl,
-          productionYear: productionYearController.text,
-          registrationPlateNumber: numberPlateController.text,
-          registrationCertificateFrontImage: vehicleRegistrationFrontImageUrl,
-          registrationCertificateBackImage: vehicleRegistrationBackImageUrl,
-        ), // Initialize properly if needed
+      final productionYear = int.tryParse(
+        productionYearController.text.trim(),
       );
+      if (productionYear == null) {
+        throw const FormatException('Enter a valid vehicle production year.');
+      }
+      final dateOfBirth = _dateOfBirthIso(dobController.text);
+      if (dateOfBirth == null) {
+        throw const FormatException('Enter a valid date of birth.');
+      }
 
-      final userRef =
-          _database.ref().child("drivers").child(_auth.currentUser!.uid);
-      await userRef.set(driver.toMap());
+      final profileResult = await ApiService.updateDriverProfile(
+        fullName: '${firstNameController.text.trim()} ${lastNameController.text.trim()}',
+        email: emailController.text.trim(),
+        licenseNumber: drivingLicenseController.text.trim(),
+        kebeleIdNumber: cnicController.text.trim(),
+        vehicleType: _selectedVehicleTypeCode,
+        vehiclePlate: numberPlateController.text.trim(),
+        vehicleModel: brandController.text.trim(),
+        vehicleColor: colorController.text.trim(),
+        vehicleProductionYear: productionYear,
+        address: addressController.text.trim(),
+        dateOfBirth: dateOfBirth,
+        profilePhotoUrl: profilePictureUrl,
+        vehiclePhotoUrl: vehicleImageUrl,
+      );
+      _ensureApiSuccess(profileResult, 'Could not save your driver profile.');
+
+      await _saveDocumentUrl('kebele_id', 'front', frontCnincImageUrl);
+      await _saveDocumentUrl('kebele_id', 'back', backCnincImageUrl);
+      await _saveDocumentUrl('selfie', 'selfie', faceWithCnincImageUrl);
+      await _saveDocumentUrl(
+        'driving_license',
+        'front',
+        drivingLicenseFrontImageUrl,
+      );
+      await _saveDocumentUrl(
+        'driving_license',
+        'back',
+        drivingLicenseBackImageUrl,
+      );
+      await _saveDocumentUrl(
+        'vehicle_libre',
+        'front',
+        vehicleRegistrationFrontImageUrl,
+      );
+      await _saveDocumentUrl(
+        'vehicle_libre',
+        'back',
+        vehicleRegistrationBackImageUrl,
+      );
       return true;
     } catch (error, stackTrace) {
       debugPrint("An error occurred while saving user data: $error");
@@ -374,66 +458,130 @@ class RegistrationProvider extends ChangeNotifier {
     }
   }
 
+  void _ensureApiSuccess(Map<String, dynamic> result, String fallback) {
+    if (result['statusCode'] == 200 || result['statusCode'] == 201) return;
+    final data = result['data'];
+    final message = data is Map ? data['error']?.toString() : null;
+    throw StateError(message ?? fallback);
+  }
+
+  String? _dateOfBirthIso(String value) {
+    final parts = value.trim().split('/');
+    if (parts.length != 3) return null;
+    final day = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final year = int.tryParse(parts[2]);
+    if (day == null || month == null || year == null) return null;
+    final date = DateTime(year, month, day);
+    if (date.day != day || date.month != month || date.year != year) return null;
+    return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _saveDocumentUrl(
+    String documentType,
+    String label,
+    String url,
+  ) async {
+    final result = await ApiService.saveDriverDocumentUrl(
+      documentType: documentType,
+      documentUrl: url,
+      label: label,
+    );
+    _ensureApiSuccess(result, 'Could not save driver documents.');
+  }
+
   Future<void> fetchUserData() async {
     if (_isDataFetched) {
-      print("Data already fetched, skipping...");
-      return; // Data already fetched, so skip further fetching
+      return;
     }
     try {
       startFetchLoading();
-      // Reference to the user's data in the database
-      final userRef =
-          _database.ref().child("drivers").child(_auth.currentUser!.uid);
-
-      // Fetch the data from Firebase
-      final snapshot = await userRef.get();
-
-      if (snapshot.exists) {
-        final data = snapshot.value as Map<dynamic, dynamic>;
-
-        // Update fields based on the data fetched
-        firstNameController.text = data['firstName'] ?? '';
-        lastNameController.text = data['secondName'] ?? '';
-        phoneController.text = data['phoneNumber'] ?? '';
-        addressController.text = data['address'] ?? '';
-        dobController.text = data['dob'] ?? '';
-        emailController.text = data['email'] ?? '';
-        cnicController.text = data['cnicNumber'] ?? '';
-        drivingLicenseController.text = data['drivingLicenseNumber'] ?? '';
-        _selectedVehicle = data['vehicleInfo']['type'] ?? '';
-        brandController.text = data['vehicleInfo']['brand'] ?? '';
-        colorController.text = data['vehicleInfo']['color'] ?? '';
-        numberPlateController.text =
-            data['vehicleInfo']['registrationPlateNumber'] ?? '';
-        productionYearController.text =
-            data['vehicleInfo']['productionYear'] ?? '';
-
-        // Update XFile instances if URLs exist (assuming download and save locally)
-        _profilePhoto = await _fetchImageFromUrl(data['profilePicture']);
-        _cnicFrontImage = await _fetchImageFromUrl(data['cnicFrontImage']);
-        _cnicBackImage = await _fetchImageFromUrl(data['cnicBackImage']);
-        _cnicWithSelfieImage =
-            await _fetchImageFromUrl(data['driverFaceWithCnic']);
-        _drivingLicenseFrontImage =
-            await _fetchImageFromUrl(data['drivingLicenseFrontImage']);
-        _drivingLicenseBackImage =
-            await _fetchImageFromUrl(data['drivingLicenseBackImage']);
-        _vehicleImage =
-            await _fetchImageFromUrl(data['vehicleInfo']['vehiclePicture']);
-        _vehicleRegistrationFrontImage = await _fetchImageFromUrl(
-            data['vehicleInfo']['registrationCertificateFrontImage']);
-        _vehicleRegistrationBackImage = await _fetchImageFromUrl(
-            data['vehicleInfo']['registrationCertificateBackImage']);
-        _isDataFetched = true;
-        // Notify listeners to update UI
-        stopFetchLoading();
-        notifyListeners();
-      } else {
-        print("No data available for this user.");
-        stopFetchLoading();
+      final data = await ApiService.getProfile();
+      final profile = data['driver_profile'];
+      if (profile is! Map<String, dynamic>) {
+        throw StateError('Driver profile is unavailable from Django.');
       }
+      final nameParts = (profile['full_name']?.toString() ?? '').split(' ');
+      firstNameController.text = nameParts.firstOrNull ?? '';
+      lastNameController.text =
+          nameParts.length > 1 ? nameParts.skip(1).join(' ') : '';
+      phoneController.text = profile['phone_number']?.toString() ?? '';
+      addressController.text = profile['address']?.toString() ?? '';
+      emailController.text = data['email']?.toString() ?? '';
+      cnicController.text = profile['kebele_id_number']?.toString() ?? '';
+      drivingLicenseController.text =
+          profile['license_number']?.toString() ?? '';
+      final birthDate = DateTime.tryParse(
+        profile['date_of_birth']?.toString() ?? '',
+      );
+      if (birthDate != null) {
+        dobController.text =
+            '${birthDate.day}/${birthDate.month}/${birthDate.year}';
+      }
+      final vehicleType = profile['vehicle_type'];
+      _selectedVehicleTypeCode =
+          vehicleType is Map ? vehicleType['code']?.toString() : null;
+      _selectedVehicle = _selectedVehicleTypeCode == 'bajaj' ? 'Auto' : '';
+      brandController.text = profile['bajaj_model']?.toString() ?? '';
+      colorController.text = profile['vehicle_color']?.toString() ?? '';
+      numberPlateController.text = profile['vehicle_plate']?.toString() ?? '';
+      productionYearController.text =
+          profile['vehicle_production_year']?.toString() ?? '';
+
+      final documents = profile['documents'] is List
+          ? (profile['documents'] as List).whereType<Map<String, dynamic>>()
+          : const <Map<String, dynamic>>[];
+      String documentUrl(String type, String label) {
+        for (final document in documents) {
+          if (document['doc_type'] == type &&
+              document['document_label'] == label) {
+            return (document['document_url'] ??
+                    document['document_file'] ??
+                    '')
+                .toString();
+          }
+        }
+        return '';
+      }
+
+      Future<XFile?> downloadIfPresent(String url) =>
+          url.isEmpty ? Future.value(null) : _fetchImageFromUrl(url);
+      _profilePhoto = await downloadIfPresent(
+        profile['profile_photo_url']?.toString() ?? '',
+      );
+      _cnicFrontImage = await downloadIfPresent(
+        documentUrl('kebele_id', 'front'),
+      );
+      _cnicBackImage = await downloadIfPresent(
+        documentUrl('kebele_id', 'back'),
+      );
+      _cnicWithSelfieImage = await downloadIfPresent(
+        documentUrl('selfie', 'selfie'),
+      );
+      _drivingLicenseFrontImage = await downloadIfPresent(
+        documentUrl('driving_license', 'front'),
+      );
+      _drivingLicenseBackImage = await downloadIfPresent(
+        documentUrl('driving_license', 'back'),
+      );
+      _vehicleImage = await downloadIfPresent(
+        profile['vehicle_photo_url']?.toString() ?? '',
+      );
+      _vehicleRegistrationFrontImage = await downloadIfPresent(
+        documentUrl('vehicle_libre', 'front'),
+      );
+      _vehicleRegistrationBackImage = await downloadIfPresent(
+        documentUrl('vehicle_libre', 'back'),
+      );
+      _isDataFetched = true;
+      checkBasicFormValidity();
+      checkCNICFormValidity();
+      checkDrivingLicenseFormValidity();
+      checkVehicleBasicFormValidity();
+      stopFetchLoading();
+      notifyListeners();
     } catch (e) {
-      print("An error occurred while fetching user data: $e");
+      debugPrint('Could not load driver profile from Django: $e');
       stopFetchLoading();
     }
   }
@@ -456,252 +604,216 @@ class RegistrationProvider extends ChangeNotifier {
         // Return the XFile
         return XFile(file.path);
       } else {
-        print('Failed to download image: ${response.statusCode}');
+        debugPrint('Failed to download image: ${response.statusCode}');
         return null;
       }
     } catch (e) {
-      print('Error occurred: $e');
+      debugPrint('Error downloading profile image: $e');
       return null;
     }
   }
 
-// Fetch the driver's earnings from Firebase Database
   Future<void> fetchDriverEarnings() async {
     try {
-      final userId = _auth.currentUser!.uid;
-      DatabaseReference driverRef =
-          _database.ref().child("drivers").child(userId);
-
-      // Retrieve the earnings value from Firebase
-      final snapshot = await driverRef.child("earnings").get();
-      if (snapshot.exists) {
-        // Parse the earnings as a double
-        double earnings = double.tryParse(snapshot.value.toString()) ?? 0.0;
-
-        // Store the earnings as double
-        _driverEarnings = double.parse(
-            earnings.toStringAsFixed(2)); // Round to 2 decimal places
-
-        notifyListeners(); // Notify listeners to update the UI
-      } else {
-        _driverEarnings = 0.0;
-        notifyListeners();
-      }
+      final result = await ApiService.getEarnings();
+      _ensureApiSuccess(result, 'Could not load driver earnings.');
+      final allTime = result['data']?['all_time'];
+      final balance = allTime is Map
+          ? double.tryParse(allTime['wallet_balance_etb'].toString()) ?? 0.0
+          : 0.0;
+      _driverEarnings = double.parse(balance.toStringAsFixed(2));
+      notifyListeners();
     } catch (e) {
-      print("Error fetching driver's earnings: $e");
+      debugPrint("Error fetching driver's earnings from Django: $e");
     }
   }
 
   Future<void> retrieveCurrentDriverInfo() async {
     try {
-      final driverId = _auth.currentUser!.uid;
-      DatabaseReference driverRef =
-          _database.ref().child("drivers").child(driverId);
-      // Fetch the data from Firebase
-      final snapshot = await driverRef.get();
-
-      if (snapshot.exists) {
-        final data = snapshot.value as Map<dynamic, dynamic>;
-
-        // Update fields based on the data fetched
-        driverName = data['firstName'] ?? '';
-        driverSecondName = data['secondName'] ?? '';
-        driverPhone = data['phoneNumber'] ?? '';
-        driverEmail = data['email'] ?? '';
-        address = data['address'] ?? '';
-        ratting = data['driverRattings'] ?? '';
-        driverPhoto = data['profilePicture'] ?? '';
-        carModel = data['vehicleInfo']['brand'] ?? '';
-        carColor = data['vehicleInfo']['color'] ?? '';
-        carNumber = data['vehicleInfo']['registrationPlateNumber'] ?? '';
-
-        // Notify listeners to update UI
-        notifyListeners();
-      } else {
-        print("No data available for this user.");
+      final data = await ApiService.getProfile();
+      final profile = data['driver_profile'];
+      if (profile is! Map<String, dynamic>) {
+        throw StateError('Driver profile is unavailable.');
       }
+      final nameParts = (profile['full_name']?.toString() ?? '').split(' ');
+      driverName = nameParts.firstOrNull ?? '';
+      driverSecondName = nameParts.length > 1 ? nameParts.skip(1).join(' ') : '';
+      driverPhone = profile['phone_number']?.toString() ?? '';
+      driverEmail = data['email']?.toString() ?? '';
+      address = profile['address']?.toString() ?? '';
+      ratting = profile['average_rating']?.toString() ?? '';
+      driverPhoto = profile['profile_photo_url']?.toString() ?? '';
+      carModel = profile['bajaj_model']?.toString() ?? '';
+      carColor = profile['vehicle_color']?.toString() ?? '';
+      carNumber = profile['vehicle_plate']?.toString() ?? '';
+      notifyListeners();
     } catch (e) {
-      print("An error occurred while fetching user data: $e");
+      debugPrint("Could not retrieve driver profile from Django: $e");
     }
   }
 
   Future<void> updateBasicDriverInfo(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
-      final newProfilePicture =
-          await uploadImageToFirebaseStorage(_profilePhoto, "ProfilePicture");
-      // Basic driver data
-      final driverData = {
-        'firstName': firstNameController.text,
-        'secondName': lastNameController.text,
-        'email': emailController.text,
-        'address': addressController.text,
-        'phoneNumber': phoneController.text,
-        'dob': dobController.text,
-        'profilePicture': newProfilePicture,
-        // URL of uploaded profile photo (if exists)
-      };
-      final userRef =
-          _database.ref().child("drivers").child(_auth.currentUser!.uid);
-      await userRef.update(driverData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      startLoading();
+      final photoUrl = _profilePhoto == null
+          ? null
+          : await uploadImageToFirebaseStorage(
+              _profilePhoto,
+              'ProfilePicture',
+            );
+      final result = await ApiService.updateDriverProfile(
+        fullName:
+            '${firstNameController.text.trim()} ${lastNameController.text.trim()}',
+        email: emailController.text.trim(),
+        address: addressController.text.trim(),
+        dateOfBirth: _dateOfBirthIso(dobController.text),
+        profilePhotoUrl: photoUrl,
+      );
+      _ensureApiSuccess(result, 'Could not update your driver profile.');
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 
   Future<void> updateCnincInfo(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
+      startLoading();
       final frontCnincImageUrl =
           await uploadImageToFirebaseStorage(_cnicFrontImage, "Cninc");
       final backCnincImageUrl =
           await uploadImageToFirebaseStorage(_cnicBackImage, "Cninc");
-      // Basic driver data
-      final driverData = {
-        'cnicFrontImage': frontCnincImageUrl,
-        'cnicBackImage': backCnincImageUrl,
-        'cnicNumber': cnicController.text,
-        // URL of uploaded profile photo (if exists)
-      };
-      final userRef =
-          _database.ref().child("drivers").child(_auth.currentUser!.uid);
-      await userRef.update(driverData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      final result = await ApiService.updateDriverProfile(
+        kebeleIdNumber: cnicController.text.trim(),
+      );
+      _ensureApiSuccess(result, 'Could not update your Kebele ID.');
+      await _saveDocumentUrl('kebele_id', 'front', frontCnincImageUrl);
+      await _saveDocumentUrl('kebele_id', 'back', backCnincImageUrl);
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 
   Future<void> updateSelfieWithCnincInfo(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
+      startLoading();
       final faceWithCnincImageUrl = await uploadImageToFirebaseStorage(
           _cnicWithSelfieImage, "SelfieWithCninc");
-      // Basic driver data
-      final driverData = {
-        'driverFaceWithCnic': faceWithCnincImageUrl,
-        // URL of uploaded profile photo (if exists)
-      };
-      final userRef =
-          _database.ref().child("drivers").child(_auth.currentUser!.uid);
-      await userRef.update(driverData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      await _saveDocumentUrl('selfie', 'selfie', faceWithCnincImageUrl);
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 
   Future<void> updatedriverLicenseInfo(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
+      startLoading();
       final drivingLicenseFrontImageUrl = await uploadImageToFirebaseStorage(
           _drivingLicenseFrontImage, "DrivingLicenseImages");
       final drivingLicenseBackImageUrl = await uploadImageToFirebaseStorage(
           _drivingLicenseBackImage, "DrivingLicenseImages");
-      // Basic driver data
-      final driverData = {
-        'driverLicenseFrontImage': drivingLicenseFrontImageUrl,
-        'driverLicenseBackImage': drivingLicenseBackImageUrl,
-        'driverLicenseNumber': drivingLicenseController.text,
-        // URL of uploaded profile photo (if exists)
-      };
-      final userRef =
-          _database.ref().child("drivers").child(_auth.currentUser!.uid);
-      await userRef.update(driverData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      final result = await ApiService.updateDriverProfile(
+        licenseNumber: drivingLicenseController.text.trim(),
+      );
+      _ensureApiSuccess(result, 'Could not update your driving licence.');
+      await _saveDocumentUrl(
+        'driving_license',
+        'front',
+        drivingLicenseFrontImageUrl,
+      );
+      await _saveDocumentUrl(
+        'driving_license',
+        'back',
+        drivingLicenseBackImageUrl,
+      );
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 
   Future<void> updateVehicleBasicInfo(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
-      // Basic driver data
-      final vehicleData = {
-        'type': selectedVehicle,
-        'brand': brandController.text,
-        'color': colorController.text,
-        'productionYear': productionYearController.text,
-        'registrationPlateNumber': numberPlateController.text,
-      };
-      final userRef = _database
-          .ref()
-          .child("drivers")
-          .child(_auth.currentUser!.uid)
-          .child("vehicleInfo");
-      await userRef.update(vehicleData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      startLoading();
+      final productionYear =
+          int.tryParse(productionYearController.text.trim());
+      if (productionYear == null) {
+        throw const FormatException('Enter a valid vehicle production year.');
+      }
+      final result = await ApiService.updateDriverProfile(
+        vehicleType: _selectedVehicleTypeCode,
+        vehicleModel: brandController.text.trim(),
+        vehicleColor: colorController.text.trim(),
+        vehicleProductionYear: productionYear,
+        vehiclePlate: numberPlateController.text.trim(),
+      );
+      _ensureApiSuccess(result, 'Could not update your vehicle details.');
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 
   Future<void> updateVehicleImage(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
+      startLoading();
       final vehicleImageUrl =
           await uploadImageToFirebaseStorage(_vehicleImage, "VehicleImage");
-      // Basic driver data
-      final vehicleData = {
-        'vehiclePicture': vehicleImageUrl,
-      };
-      final userRef = _database
-          .ref()
-          .child("drivers")
-          .child(_auth.currentUser!.uid)
-          .child("vehicleInfo");
-      await userRef.update(vehicleData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      final result = await ApiService.updateDriverProfile(
+        vehiclePhotoUrl: vehicleImageUrl,
+      );
+      _ensureApiSuccess(result, 'Could not update the vehicle photo.');
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 
   Future<void> updateVehicleRegistraionImages(BuildContext context) async {
     try {
-      _isLoading = true;
-      notifyListeners();
+      startLoading();
       final vehicleRegistrationFrontImageUrl =
           await uploadImageToFirebaseStorage(
               _vehicleRegistrationFrontImage, "VehicleRegistrationImages");
       final vehicleRegistrationBackImageUrl =
           await uploadImageToFirebaseStorage(
               _vehicleRegistrationBackImage, "VehicleRegistrationImages");
-      final vehicleData = {
-        'registrationCertificateFrontImage': vehicleRegistrationFrontImageUrl,
-        'registrationCertificateBackImage': vehicleRegistrationBackImageUrl,
-      };
-      final userRef = _database
-          .ref()
-          .child("drivers")
-          .child(_auth.currentUser!.uid)
-          .child("vehicleInfo");
-      await userRef.update(vehicleData);
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      print("An error occurred while updating basic driver info: $e");
-      _isLoading = false;
+      await _saveDocumentUrl(
+        'vehicle_libre',
+        'front',
+        vehicleRegistrationFrontImageUrl,
+      );
+      await _saveDocumentUrl(
+        'vehicle_libre',
+        'back',
+        vehicleRegistrationBackImageUrl,
+      );
+    } catch (error) {
+      if (context.mounted) {
+        commonMethods.displaySnackBar(error.toString(), context);
+      }
+    } finally {
+      stopLoading();
     }
   }
 }

@@ -21,6 +21,7 @@ from users.permissions import CanManageRoutingData, CanViewRoutingData
 from trips.audit import record_activity
 from trips.models import Tariff
 
+@swagger_auto_schema(method='get', security=[])
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def list_landmarks(request):
@@ -53,6 +54,7 @@ def list_landmarks(request):
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+@swagger_auto_schema(method='get', security=[])
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def get_nearest_landmarks(request):
@@ -84,6 +86,7 @@ def get_nearest_landmarks(request):
     }, status=status.HTTP_200_OK)
 
 
+@swagger_auto_schema(method='get', security=[])
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def get_landmarks_by_kebele(request):
@@ -110,7 +113,7 @@ def get_landmarks_by_kebele(request):
     return Response(response_data, status=status.HTTP_200_OK)
 
 
-@swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer)
+@swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer, security=[])
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def estimate_route_fare(request):
@@ -135,7 +138,7 @@ def estimate_route_fare(request):
     return Response(result, status=status.HTTP_200_OK)
 
 
-@swagger_auto_schema(method='post', request_body=AIRouteOptimizationInputSerializer)
+@swagger_auto_schema(method='post', request_body=AIRouteOptimizationInputSerializer, security=[])
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def optimize_route(request):
@@ -169,6 +172,7 @@ def optimize_route(request):
     return Response(result, status=status.HTTP_200_OK)
 
 
+@swagger_auto_schema(method='get', security=[])
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def algorithm_comparison(request):
@@ -209,7 +213,7 @@ def algorithm_comparison(request):
     })
 
 
-@swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer)
+@swagger_auto_schema(method='post', request_body=RouteEstimateInputSerializer, security=[])
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def benchmark_routing_algorithm(request):
@@ -238,7 +242,12 @@ def benchmark_routing_algorithm(request):
     euclidean_minutes = round((euclidean_km / 25.0) * 60.0, 1)  # Fixed 25 km/h average
 
     tariff = Tariff.objects.filter(is_active=True).first() or Tariff()
-    euclidean_fare, _ = tariff.calculate_fare(euclidean_km, is_delivery=is_delivery)
+    euclidean_fare, _ = tariff.calculate_fare(
+        euclidean_km,
+        is_delivery=is_delivery,
+        road_condition='unknown',
+        duration_minutes=euclidean_minutes,
+    )
 
     # Statistical Comparison
     time_diff_minutes = round(euclidean_minutes - dijkstra_result['duration_minutes'], 1)

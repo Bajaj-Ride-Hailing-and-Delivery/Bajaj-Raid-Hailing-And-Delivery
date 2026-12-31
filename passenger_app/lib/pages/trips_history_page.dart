@@ -105,6 +105,92 @@ class _TripsHistoryPageState extends State<TripsHistoryPage> {
     }
   }
 
+  Future<void> _reportLostItem(Map<String, dynamic> trip) async {
+    final strings = AppLocalizations.of(context)!;
+    final descriptionController = TextEditingController();
+    var category = 'other';
+    final report = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(strings.reportLostItem),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(strings.lostItemPrivacyNote),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: category,
+                decoration: InputDecoration(labelText: strings.itemCategory),
+                items: [
+                  DropdownMenuItem(value: 'phone', child: Text(strings.phoneItem)),
+                  DropdownMenuItem(value: 'bag', child: Text(strings.bagItem)),
+                  DropdownMenuItem(
+                    value: 'document',
+                    child: Text(strings.documentItem),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text(strings.otherItem)),
+                ],
+                onChanged: (value) {
+                  if (value != null) setDialogState(() => category = value);
+                },
+              ),
+              TextField(
+                controller: descriptionController,
+                maxLength: 500,
+                maxLines: 3,
+                decoration: InputDecoration(labelText: strings.itemDescription),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'category': category,
+                'description': descriptionController.text.trim(),
+              }),
+              child: const Text('Send'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (report == null || !mounted) {
+      descriptionController.dispose();
+      return;
+    }
+
+    try {
+      final result = await ApiService.createLostAndFoundReport(
+        tripId: trip['id'].toString(),
+        category: report['category']!,
+        description: report['description']!,
+      );
+      final data = result['data'];
+      if (result['statusCode'] != 201) {
+        final message = data is Map ? data['error']?.toString() : null;
+        throw StateError(message ?? 'lost_found_report_failed');
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.lostItemSubmitted)),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      descriptionController.dispose();
+    }
+  }
+
   Widget _filterDropdown({
     required String value,
     required List<DropdownMenuItem<String>> items,
@@ -375,6 +461,16 @@ class _TripsHistoryPageState extends State<TripsHistoryPage> {
                               Text(
                                 '${strings.fare} ETB $fare · ${strings.walletCredit} ETB $walletCredit',
                                 style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            if (trip['status'] == 'completed' ||
+                                trip['status'] == 'cancelled')
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton.icon(
+                                  onPressed: () => _reportLostItem(trip),
+                                  icon: const Icon(Icons.inventory_2_outlined),
+                                  label: Text(strings.reportLostItem),
+                                ),
                               ),
                           ],
                         ),

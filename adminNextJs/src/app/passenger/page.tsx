@@ -7,33 +7,26 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { ALL_LANDMARKS } from "@/lib/landmarks";
 import {
-  ALL_LANDMARKS,
-  calculateDistanceKm,
-  calculateCalibratedFare,
-  LandmarkItem,
-} from "@/lib/landmarks";
-import { ref, push, set, onValue, update } from "firebase/database";
-import { rtdb } from "@/lib/firebase";
+  ApiError,
+  djangoApi,
+  type NearbyDriver,
+  type RouteFareEstimate,
+  type DjangoTrip,
+} from "@/lib/djangoApi";
+import { toDashboardTrip, type DashboardTrip } from "@/lib/tripAdapter";
 import {
   Car,
   Package,
-  MapPin,
-  Clock,
   ShieldCheck,
   Phone,
   CheckCircle2,
   X,
-  Star,
-  Activity,
   LogOut,
   History,
-  RotateCw,
-  Search,
-  Sparkles,
   Layers,
   ArrowRight,
-  AlertTriangle,
   KeyRound,
 } from "lucide-react";
 
@@ -48,9 +41,18 @@ const PassengerMap = dynamic(() => import("@/components/PassengerMap"), {
   ),
 });
 
+interface NearbyMapDriver {
+  id: string;
+  lat: number;
+  lng: number;
+  name: string;
+  plate: string;
+  isOnline: boolean;
+}
+
 export default function PassengerWebApp() {
   const router = useRouter();
-  const { user, role, logout } = useAuth();
+  const { user, isLoading: isAuthLoading, logout } = useAuth();
   const { isAmharic } = useLanguage();
 
   const [activeTab, setActiveTab] = useState<"book" | "history">("book");
@@ -58,26 +60,27 @@ export default function PassengerWebApp() {
 
   // Service Mode: ride vs delivery
   const [serviceType, setServiceType] = useState<"ride" | "delivery">("ride");
-
-  // Selected Pickup & Dropoff IDs
-  const [pickupId, setPickupId] = useState<string>("DM-K001"); // Piassa
-  const [dropoffId, setDropoffId] = useState<string>("DM-E001"); // DMU Main Gate
-  const [isNightRate, setIsNightRate] = useState<boolean>(false);
+  const [pickupId, setPickupId] = useState<string>("DM-K001");
+  const [dropoffId, setDropoffId] = useState<string>("DM-E001");
+  const [paymentMethod, setPaymentMethod] =
+    useState<DjangoTrip["payment_method"]>("cash");
 
   // Delivery Specific States
   const [recipientPhone, setRecipientPhone] = useState<string>("");
   const [packageNote, setPackageNote] = useState<string>("");
-  const [generatedPin, setGeneratedPin] = useState<string>("5824");
-
-  // Search filter
-  const [pickupSearch, setPickupSearch] = useState<string>("");
-  const [dropoffSearch, setDropoffSearch] = useState<string>("");
 
   // Active Trip State
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
-  const [activeTrip, setActiveTrip] = useState<any | null>(null);
+  const [activeTrip, setActiveTrip] = useState<DashboardTrip | null>(null);
   const [isRequesting, setIsRequesting] = useState<boolean>(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [showRatingModal, setShowRatingModal] = useState<boolean>(false);
+  const [tripError, setTripError] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
+  const [fareEstimate, setFareEstimate] = useState<RouteFareEstimate | null>(null);
+  const [fareError, setFareError] = useState<string | null>(null);
+  const [isLoadingFare, setIsLoadingFare] = useState(false);
 
   // Restore active trip from localStorage if exists
   useEffect(() => {
@@ -96,17 +99,17 @@ export default function PassengerWebApp() {
   const [ratingStars, setRatingStars] = useState<number>(5);
 
   // History trips
-  const [pastTrips, setPastTrips] = useState<any[]>([]);
+  const [pastTrips, setPastTrips] = useState<DashboardTrip[]>([]);
 
   // Nearby active drivers from RTDB
-  const [nearbyDrivers, setNearbyDrivers] = useState<any[]>([]);
+  const [nearbyDrivers, setNearbyDrivers] = useState<NearbyMapDriver[]>([]);
+  const [nearbyDriversError, setNearbyDriversError] = useState<string | null>(null);
 
-  // Generate 4-digit PIN when switching to delivery
   useEffect(() => {
-    if (serviceType === "delivery" && !generatedPin) {
-      setGeneratedPin(Math.floor(1000 + Math.random() * 9000).toString());
+    if (!isAuthLoading && (!user || user.role !== "passenger")) {
+      router.replace("/");
     }
-  }, [serviceType, generatedPin]);
+  }, [isAuthLoading, router, user]);
 
   // Lookup landmark objects
   const pickupLandmark = useMemo(
@@ -118,134 +121,168 @@ export default function PassengerWebApp() {
     [dropoffId]
   );
 
-  // Calculate Distance & Fare
-  const distanceKm = useMemo(() => {
-    return calculateDistanceKm(
-      pickupLandmark.latitude,
-      pickupLandmark.longitude,
-      dropoffLandmark.latitude,
-      dropoffLandmark.longitude
-    );
-  }, [pickupLandmark, dropoffLandmark]);
-
-  const fareEstimate = useMemo(() => {
-    return calculateCalibratedFare(distanceKm, serviceType, isNightRate);
-  }, [distanceKm, serviceType, isNightRate]);
-
-  // Listen to Nearby Online Drivers in RTDB
   useEffect(() => {
-    const driversRef = ref(rtdb, "drivers");
-    const unsubscribe = onValue(driversRef, (snap) => {
-      const data = snap.val();
-      if (!data) return;
+    let active = true;
+    setFareEstimate(null);
+    setFareError(null);
+    setIsLoadingFare(true);
+    djangoApi
+      .estimateRouteFare({
+        pickup_latitude: pickupLandmark.latitude,
+        pickup_longitude: pickupLandmark.longitude,
+        dropoff_latitude: dropoffLandmark.latitude,
+        dropoff_longitude: dropoffLandmark.longitude,
+        is_delivery: serviceType === "delivery",
+      })
+      .then((estimate) => {
+        if (active) setFareEstimate(estimate);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setFareError(
+            error instanceof Error ? error.message : "Could not estimate the fare.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingFare(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pickupLandmark, dropoffLandmark, serviceType]);
 
-      const driversList = Object.entries(data)
-        .map(([id, d]: [string, any]) => {
-          const lat = Number(d?.location?.latitude || d?.latitude || 10.3362);
-          const lng = Number(d?.location?.longitude || d?.longitude || 37.7292);
-          return {
-            id,
-            lat,
-            lng,
-            name: d?.name || "Active Bajaj",
-            plate: d?.car_details?.carNumber || d?.vehicleInfo?.registrationPlateNumber || "3-AM",
-            isOnline: d?.status === "online" || d?.isOnline === true,
-          };
-        })
-        .filter((d) => d.isOnline);
-
-      setNearbyDrivers(driversList);
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  // Listen to Active Trip in RTDB
+  // Poll recent approved-driver locations from Django.
   useEffect(() => {
-    if (!activeTripId) return;
+    if (user?.role !== "passenger") return;
+    let active = true;
+    const loadNearbyDrivers = async () => {
+      try {
+        const drivers: NearbyDriver[] = await djangoApi.getNearbyDrivers();
+        if (!active) return;
+        setNearbyDrivers(
+          drivers
+            .filter(
+              (driver) =>
+                Number.isFinite(driver.latitude) &&
+                Number.isFinite(driver.longitude),
+            )
+            .map((driver) => ({
+              id: driver.id,
+              lat: driver.latitude,
+              lng: driver.longitude,
+              name: driver.name,
+              plate: driver.plate_number || "Vehicle not set",
+              isOnline: true,
+            })),
+        );
+        setNearbyDriversError(null);
+      } catch (error) {
+        if (!active) return;
+        console.error("Could not load nearby drivers:", error);
+        setNearbyDrivers([]);
+        setNearbyDriversError(
+          error instanceof Error ? error.message : "Could not load nearby driver locations.",
+        );
+      }
+    };
+    void loadNearbyDrivers();
+    const interval = window.setInterval(() => void loadNearbyDrivers(), 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [user?.role]);
 
-    const tripRef = ref(rtdb, `tripRequest/${activeTripId}`);
-    const unsubscribe = onValue(tripRef, (snap) => {
-      const data = snap.val();
-      if (data) {
-        setActiveTrip(data);
-        if (data.status === "ended") {
-          setShowRatingModal(true);
+  // Poll authenticated Django trip state while the passenger's trip is active.
+  useEffect(() => {
+    if (!activeTripId || user?.role !== "passenger") return;
+    let active = true;
+    const loadTrip = async () => {
+      try {
+        const trip = await djangoApi.getTrip(activeTripId);
+        if (!active) return;
+        const dashboardTrip = toDashboardTrip(trip);
+        setActiveTrip(dashboardTrip);
+        setTripError(null);
+        if (trip.status === "completed") setShowRatingModal(true);
+        if (trip.status === "cancelled") {
+          updateActiveTripId(null);
+          setActiveTrip(null);
+          setTripError(null);
+        }
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 404) {
+          updateActiveTripId(null);
+          setActiveTrip(null);
+          setTripError("The saved trip is no longer available in your account.");
+          return;
+        }
+        setTripError(error instanceof Error ? error.message : "Could not load trip status.");
+      }
+    };
+    void loadTrip();
+    const interval = window.setInterval(() => void loadTrip(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeTripId, user?.role]);
+
+  useEffect(() => {
+    if (user?.role !== "passenger") return;
+    let active = true;
+    const loadHistory = async () => {
+      try {
+        const trips = await djangoApi.getTripHistory();
+        if (active) setPastTrips(trips.map(toDashboardTrip));
+      } catch (error) {
+        if (active) {
+          console.error("Could not load passenger trip history:", error);
+          setTripError(error instanceof Error ? error.message : "Could not load trip history.");
         }
       }
-    });
-
-    return () => unsubscribe();
-  }, [activeTripId]);
-
-  // Load Past Trips from RTDB
-  useEffect(() => {
-    const tripsRef = ref(rtdb, "tripRequest");
-    const unsubscribe = onValue(tripsRef, (snap) => {
-      const data = snap.val();
-      if (!data) return;
-
-      const list = Object.entries(data)
-        .map(([id, t]: [string, any]) => ({ id, ...t }))
-        .filter((t) => (user?.uid ? t.userID === user.uid : true))
-        .reverse()
-        .slice(0, 20);
-
-      setPastTrips(list);
-    });
-
-    return () => unsubscribe();
-  }, [user]);
+    };
+    void loadHistory();
+    const interval = window.setInterval(() => void loadHistory(), 30000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [user?.role, activeTripId]);
 
   // Request Bajaj Action
   const handleRequestTrip = async () => {
+    if (serviceType === "delivery" && !recipientPhone.trim()) {
+      setTripError("Enter the recipient's phone number before requesting delivery.");
+      return;
+    }
+    setTripError(null);
+    if (!fareEstimate) {
+      setTripError(fareError || "Wait for the server fare estimate before booking.");
+      return;
+    }
     setIsRequesting(true);
-    const newTripRef = push(ref(rtdb, "tripRequest"));
-    const newTripId = newTripRef.key!;
-
-    const pin = serviceType === "delivery" ? (generatedPin || String(Math.floor(1000 + Math.random() * 9000))) : "";
-
-    const tripPayload = {
-      tripID: newTripId,
-      publishDateTime: new Date().toISOString(),
-      userID: user?.uid || "guest_passenger",
-      userName: user?.name || "Passenger (ተሳፋሪ)",
-      userPhone: user?.phone || "+251911000000",
-      serviceType,
-      vehicleType: "Bajaj",
-      status: "new",
-      fareAmount: String(fareEstimate.totalFare),
-      pickUpAddress: `${pickupLandmark.name} (${pickupLandmark.kebele})`,
-      dropOffAddress: `${dropoffLandmark.name} (${dropoffLandmark.kebele})`,
-      pickUpLatLng: {
-        latitude: String(pickupLandmark.latitude),
-        longitude: String(pickupLandmark.longitude),
-      },
-      dropOffLatLng: {
-        latitude: String(dropoffLandmark.latitude),
-        longitude: String(dropoffLandmark.longitude),
-      },
-      distanceKm: String(fareEstimate.distanceKm),
-      travelTimeMins: String(fareEstimate.travelTimeMins),
-      recipientPhone: serviceType === "delivery" ? recipientPhone : "",
-      packageNote: serviceType === "delivery" ? packageNote : "",
-      deliveryOtp: pin,
-      driverId: "waiting",
-      driverName: "",
-      driverPhone: "",
-      carDetails: "",
-      driverLocation: {
-        latitude: "",
-        longitude: "",
-      },
-    };
-
     try {
-      await set(newTripRef, tripPayload);
-      updateActiveTripId(newTripId);
-      setActiveTrip(tripPayload);
-    } catch (e) {
-      console.error("Trip request error:", e);
+      const { trip } = await djangoApi.requestTrip({
+        trip_type: serviceType,
+        pickup_landmark_name: `${pickupLandmark.name} (${pickupLandmark.kebele})`,
+        dropoff_landmark_name: `${dropoffLandmark.name} (${dropoffLandmark.kebele})`,
+        pickup_latitude: pickupLandmark.latitude,
+        pickup_longitude: pickupLandmark.longitude,
+        dropoff_latitude: dropoffLandmark.latitude,
+        dropoff_longitude: dropoffLandmark.longitude,
+        recipient_phone: serviceType === "delivery" ? recipientPhone : "",
+        package_note: serviceType === "delivery" ? packageNote : "",
+        payment_method: paymentMethod,
+      });
+      updateActiveTripId(trip.id);
+      setActiveTrip(toDashboardTrip(trip));
+      setTripError(null);
+    } catch (error) {
+      console.error("Trip request failed:", error);
+      setTripError(error instanceof Error ? error.message : "Could not request a trip.");
     } finally {
       setIsRequesting(false);
     }
@@ -253,24 +290,43 @@ export default function PassengerWebApp() {
 
   // Cancel Request Action
   const handleCancelTrip = async () => {
-    if (!activeTripId) return;
+    if (!activeTripId || isCancelling) return;
+    setIsCancelling(true);
+    setTripError(null);
     try {
-      await update(ref(rtdb, `tripRequest/${activeTripId}`), {
-        status: "canceled",
-      });
+      await djangoApi.cancelTrip(activeTripId, "Passenger cancelled from web app.");
       updateActiveTripId(null);
       setActiveTrip(null);
-    } catch (e) {
-      console.error("Cancel error:", e);
+      setTripError(null);
+    } catch (error) {
+      console.error("Trip cancellation failed:", error);
+      setTripError(error instanceof Error ? error.message : "Could not cancel this trip.");
+    } finally {
+      setIsCancelling(false);
     }
   };
 
-  // Close rating & reset
-  const handleCompleteRating = () => {
-    setShowRatingModal(false);
-    updateActiveTripId(null);
-    setActiveTrip(null);
-    setGeneratedPin(Math.floor(1000 + Math.random() * 9000).toString());
+  const handleCompleteRating = async () => {
+    if (!activeTripId || !activeTrip || isSubmittingFeedback) return;
+    setFeedbackError(null);
+    setIsSubmittingFeedback(true);
+    try {
+      if (activeTrip.paymentStatus !== "paid") {
+        await djangoApi.confirmTripPayment(activeTripId, activeTrip.paymentMethod);
+      }
+      await djangoApi.rateTrip(activeTripId, ratingStars);
+      const trips = await djangoApi.getTripHistory();
+      setPastTrips(trips.map(toDashboardTrip));
+      setShowRatingModal(false);
+      updateActiveTripId(null);
+      setActiveTrip(null);
+      setTripError(null);
+    } catch (error) {
+      console.error("Payment confirmation or rating failed:", error);
+      setFeedbackError(error instanceof Error ? error.message : "Could not submit payment confirmation and rating.");
+    } finally {
+      setIsSubmittingFeedback(false);
+    }
   };
 
   return (
@@ -295,7 +351,7 @@ export default function PassengerWebApp() {
               </span>
             </div>
             <p className="text-[11px] font-mono text-zinc-400">
-              {user?.name || "Kassahun M. (ተሳፋሪ)"} • {user?.phone || "+251 91 123 4567"}
+              {user?.name || "Passenger"} • {user?.phone || "Phone not provided"}
             </p>
           </div>
         </div>
@@ -369,11 +425,23 @@ export default function PassengerWebApp() {
               <span className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-ping"></span>
               <span>{nearbyDrivers.length} {isAmharic ? "ባጃጆች በስራ ላይ" : "Bajajs Online"}</span>
             </div>
+            {nearbyDriversError && (
+              <p role="alert" className="max-w-xs border border-red-800 bg-red-950/90 px-3 py-1.5 text-xs text-red-200">
+                {isAmharic ? "የአሽከርካሪ ቦታ አልተጫነም፦ " : "Driver locations unavailable: "}
+                {nearbyDriversError}
+              </p>
+            )}
           </div>
         </div>
 
         {/* Right Side: Interactive Booking / Status Controller */}
         <div className="md:col-span-5 lg:col-span-4 h-full bg-zinc-950 border-t-4 md:border-t-0 md:border-l-4 border-black p-5 sm:p-6 overflow-y-auto space-y-5">
+          {tripError && (
+            <p role="alert" className="border border-red-800 bg-red-950/60 p-3 text-xs text-red-200">
+              {tripError}
+            </p>
+          )}
+
           {/* Active Trip Tracker Card (When trip is ongoing) */}
           {activeTrip && activeTrip.status !== "canceled" && activeTrip.status !== "ended" ? (
             <div className="border-4 border-black bg-zinc-900 p-5 shadow-[6px_6px_0px_#FFC72C] space-y-4">
@@ -399,7 +467,7 @@ export default function PassengerWebApp() {
                     : isAmharic ? "ጉዞ በመካሄድ ላይ ነው..." : "Trip In Progress to Destination"}
                 </h3>
                 <p className="text-xs font-mono text-zinc-400 mt-1">
-                  Trip ID: #{activeTrip.tripID.slice(-6)} • Regulated Fare: ETB {activeTrip.fareAmount}.00
+                  Trip ID: #{activeTrip.tripID.slice(-6)} • Fare: ETB {Number(activeTrip.fareAmount).toFixed(2)}
                 </p>
               </div>
 
@@ -466,9 +534,12 @@ export default function PassengerWebApp() {
               {activeTrip.status === "new" && (
                 <button
                   onClick={handleCancelTrip}
+                  disabled={isCancelling}
                   className="w-full py-2.5 border-2 border-black bg-red-600 text-white font-black text-xs uppercase shadow-[2px_2px_0px_#FFFFFF] hover:bg-red-500 transition-all"
                 >
-                  {isAmharic ? "ጥሪውን ሰርዝ / Cancel Request" : "Cancel Bajaj Request"}
+                  {isCancelling
+                    ? isAmharic ? "በመሰረዝ ላይ..." : "Cancelling..."
+                    : isAmharic ? "ጥሪውን ሰርዝ / Cancel Request" : "Cancel Bajaj Request"}
                 </button>
               )}
             </div>
@@ -580,94 +651,78 @@ export default function PassengerWebApp() {
                     />
                   </div>
 
-                  {/* Generated PIN Badge */}
                   <div className="flex items-center justify-between p-2.5 bg-black border-2 border-emerald-500 font-mono text-xs">
                     <span className="text-zinc-300 font-bold">
-                      {isAmharic ? "የደህንነት ሚስጥር ቁጥር፦" : "Generated 4-Digit PIN:"}
+                      {isAmharic ? "የማስረከቢያ ሚስጥር ቁጥር" : "Delivery PIN"}
                     </span>
-                    <span className="text-base font-black text-emerald-400 bg-zinc-900 px-2 py-0.5 border border-emerald-400">
-                      {generatedPin}
+                    <span className="text-xs font-bold text-emerald-300">
+                      {isAmharic ? "ከጥሪ በኋላ ይታያል" : "Shown after booking"}
                     </span>
                   </div>
                 </div>
               )}
 
-              {/* Night Surge Toggle */}
-              <div className="flex items-center justify-between p-3 border-2 border-black bg-zinc-900 shadow-[2px_2px_0px_#000000]">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-amber-400" />
-                  <div>
-                    <span className="font-bold text-xs block">
-                      {isAmharic ? "የምሽት ሰዓት ታሪፍ (+25%)" : "Night Hours (+25%)"}
-                    </span>
-                    <span className="text-[10px] font-mono text-zinc-400">8:00 PM – 6:00 AM</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsNightRate(!isNightRate)}
-                  className={`px-2.5 py-1 border border-black font-mono font-black text-[10px] uppercase transition-all ${
-                    isNightRate
-                      ? "bg-amber-400 text-black shadow-[1px_1px_0px_#FFFFFF]"
-                      : "bg-zinc-800 text-zinc-400"
-                  }`}
+              <div>
+                <label className="mb-1.5 block text-xs font-mono font-black uppercase text-zinc-400">
+                  {isAmharic ? "የክፍያ ዘዴ" : "Payment Method"}
+                </label>
+                <select
+                  value={paymentMethod}
+                  onChange={(event) =>
+                    setPaymentMethod(event.target.value as DjangoTrip["payment_method"])
+                  }
+                  className="w-full border-2 border-black bg-zinc-900 p-3 font-mono text-xs text-white"
                 >
-                  {isNightRate ? "ON" : "OFF"}
-                </button>
+                  <option value="cash">Cash</option>
+                  <option value="telebirr">Telebirr (external; not verified)</option>
+                  <option value="cbe_birr">CBE Birr (external; not verified)</option>
+                </select>
               </div>
 
-              {/* Tariff Calibration Receipt Ticket */}
+              {/* Server-calculated fare estimate */}
               <div className="border-3 border-black bg-[#FFC72C] text-black p-4 shadow-[5px_5px_0px_#000000] space-y-3">
                 <div className="flex items-center justify-between border-b-2 border-black pb-2">
                   <span className="font-mono text-[10px] font-black uppercase text-zinc-900">
-                    {isAmharic ? "ይፋዊ የማዘጋጃ ቤት ታሪፍ" : "MUNICIPAL TARIFF PRE-QUOTE"}
+                    {isAmharic ? "የአገልጋይ ዋጋ ግምት" : "SERVER FARE ESTIMATE"}
                   </span>
                   <span className="font-mono text-[10px] bg-black text-white px-1.5 py-0.5">
-                    {fareEstimate.distanceKm} KM • ~{fareEstimate.travelTimeMins} MINS
+                    {fareEstimate
+                      ? `${fareEstimate.distance_km.toFixed(2)} KM • ~${fareEstimate.duration_minutes.toFixed(0)} MINS`
+                      : isLoadingFare
+                      ? "Calculating..."
+                      : "Estimate unavailable"}
                   </span>
                 </div>
 
                 <div className="flex items-baseline justify-between">
                   <span className="font-mono text-xs uppercase tracking-wider text-zinc-900">
-                    {isAmharic ? "ጠቅላላ ሕጋዊ ዋጋ፦" : "Total Regulated Fare:"}
+                    {isAmharic ? "የተገመተ ዋጋ፦" : "Estimated Fare:"}
                   </span>
                   <span className="text-3xl font-black tracking-tight">
-                    ETB {fareEstimate.totalFare}.00
+                    {fareEstimate
+                      ? `ETB ${Number(fareEstimate.fare_etb).toFixed(2)}`
+                      : "ETB —"}
                   </span>
                 </div>
-
-                <div className="space-y-1 font-mono text-[11px] opacity-90 border-t border-amber-400 pt-2">
-                  <div className="flex justify-between">
-                    <span>Base Fare:</span>
-                    <span>ETB {fareEstimate.baseFare}.00</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Distance Fare:</span>
-                    <span>ETB {fareEstimate.distanceFare}.00</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Duration Time Fare:</span>
-                    <span>ETB {fareEstimate.timeFare}.00</span>
-                  </div>
-                  {isNightRate && (
-                    <div className="flex justify-between text-amber-300 font-bold">
-                      <span>Night Surge (25%):</span>
-                      <span>+ETB {fareEstimate.nightSurcharge}</span>
-                    </div>
-                  )}
-                </div>
+                {fareError && (
+                  <p role="alert" className="border-t border-amber-500 pt-2 text-xs font-bold">
+                    {fareError}
+                  </p>
+                )}
               </div>
 
               {/* Request Bajaj Action Button */}
               <button
                 onClick={handleRequestTrip}
-                disabled={isRequesting}
+                disabled={isRequesting || isLoadingFare || !fareEstimate}
                 className="w-full py-4 bg-[#10B981] text-black font-black text-base uppercase tracking-wider border-3 border-black shadow-[5px_5px_0px_#FFFFFF] hover:bg-emerald-400 active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-2"
               >
                 <Car className="w-5 h-5" />
                 <span>
                   {isRequesting
                     ? isAmharic ? "በመላክ ላይ..." : "Broadcasting..."
+                    : isLoadingFare
+                    ? isAmharic ? "ዋጋ በማስላት ላይ..." : "Calculating fare..."
                     : isAmharic ? "ባጃጅ ጥራ / REQUEST BAJAJ" : "REQUEST BAJAJ NOW"}
                 </span>
                 <ArrowRight className="w-5 h-5" />
@@ -685,7 +740,7 @@ export default function PassengerWebApp() {
                 <div key={t.id} className="p-2.5 bg-black border-2 border-black font-mono text-xs space-y-1">
                   <div className="flex justify-between font-bold text-white">
                     <span>{t.serviceType === "delivery" ? "📦 Parcel" : "🛺 Ride"} • #{t.id.slice(-6)}</span>
-                    <span className="text-emerald-400">ETB {t.fareAmount}.00</span>
+                    <span className="text-emerald-400">ETB {Number(t.fareAmount).toFixed(2)}</span>
                   </div>
                   <p className="text-[11px] text-zinc-400 truncate">
                     {t.pickUpAddress} ➔ {t.dropOffAddress}
@@ -710,7 +765,7 @@ export default function PassengerWebApp() {
                 {isAmharic ? "ጉዞ ተጠናቋል" : "TRIP COMPLETED"}
               </span>
               <h3 className="text-2xl font-black uppercase tracking-tight text-white">
-                {isAmharic ? "የክፍያ እና የአገልግሎት ማረጋገጫ" : "Settlement & Rating"}
+                {isAmharic ? "የክፍያ ማረጋገጫ እና ደረጃ" : "Payment Confirmation & Rating"}
               </h3>
               <p className="text-zinc-400 text-xs mt-1">
                 {isAmharic
@@ -720,12 +775,24 @@ export default function PassengerWebApp() {
             </div>
 
             <div className="p-4 border-2 border-black bg-zinc-900 font-mono space-y-2">
-              <span className="text-xs uppercase text-zinc-400 block">Total Fare Paid:</span>
+              <span className="text-xs uppercase text-zinc-400 block">
+                {isAmharic ? "የጉዞ ክፍያ:" : "Trip Fare:"}
+              </span>
               <div className="text-4xl font-black text-emerald-400">
-                ETB {activeTrip?.fareAmount || "0"}.00
+                ETB {Number(activeTrip?.fareAmount || 0).toFixed(2)}
               </div>
-              <span className="text-xs text-zinc-400 block">Settled via Cash / Telebirr</span>
+              <span className="text-xs text-zinc-400 block">
+                {isAmharic
+                  ? "በዚህ ቁልፍ ሲጫኑ የክፍያ ማረጋገጫ ይመዘገባል። ውጫዊ ዝውውር አልተረጋገጠም።"
+                  : "Tapping submit records your payment confirmation; external transfers are not verified."}
+              </span>
             </div>
+
+            {feedbackError && (
+              <p role="alert" className="border border-red-800 bg-red-950/60 p-3 text-xs text-red-200">
+                {feedbackError}
+              </p>
+            )}
 
             {/* Rating Stars */}
             <div className="flex justify-center gap-2">
@@ -745,9 +812,12 @@ export default function PassengerWebApp() {
 
             <button
               onClick={handleCompleteRating}
+              disabled={isSubmittingFeedback}
               className="w-full py-3.5 bg-[#FFC72C] text-black font-black text-sm uppercase tracking-wider border-2 border-black shadow-[3px_3px_0px_#FFFFFF] hover:bg-amber-400 active:translate-x-0.5 active:translate-y-0.5 transition-all"
             >
-              {isAmharic ? "ጨርስ / አዲስ ጉዞ ጀምር" : "Submit & Book Next Trip"}
+              {isSubmittingFeedback
+                ? (isAmharic ? "በመላክ ላይ..." : "Submitting...")
+                : (isAmharic ? "ክፍያ አረጋግጥ፣ ደረጃ ስጥና ጨርስ" : "Confirm Payment, Rate & Finish")}
             </button>
           </div>
         </div>

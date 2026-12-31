@@ -1,7 +1,7 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 import uuid
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 class User(AbstractUser):
     ROLE_CHOICES = (
@@ -42,9 +42,13 @@ class User(AbstractUser):
         on_delete=models.SET_NULL,
         related_name='referrals',
     )
-    referral_bonus_etb = models.FloatField(default=0.0)
+    referral_bonus_etb = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
     wallet_balance_etb = models.DecimalField(
-        max_digits=10,
+        max_digits=12,
         decimal_places=2,
         default=Decimal('0.00'),
     )
@@ -70,6 +74,7 @@ class WalletTransaction(models.Model):
         ('referral_credit', 'Referral Credit'),
         ('trip_discount', 'Trip Wallet Discount'),
         ('trip_discount_refund', 'Trip Wallet Discount Refund'),
+        ('loyalty_credit', 'Passenger Loyalty Credit'),
     )
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -79,13 +84,27 @@ class WalletTransaction(models.Model):
         related_name='wallet_transactions',
     )
     transaction_type = models.CharField(max_length=32, choices=TRANSACTION_TYPES)
-    amount_etb = models.DecimalField(max_digits=10, decimal_places=2)
+    amount_etb = models.DecimalField(max_digits=12, decimal_places=2)
     description = models.CharField(max_length=255)
     idempotency_key = models.CharField(max_length=100, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
+
+
+class VehicleType(models.Model):
+    code = models.SlugField(max_length=32, primary_key=True)
+    name = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+    is_supported = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name', 'code']
+
+    def __str__(self):
+        return self.name
 
 
 class DriverProfile(models.Model):
@@ -102,8 +121,20 @@ class DriverProfile(models.Model):
     phone_number = models.CharField(max_length=20)
     license_number = models.CharField(max_length=50)
     kebele_id_number = models.CharField(max_length=50)
+    address = models.CharField(max_length=255, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
     vehicle_plate = models.CharField(max_length=30)
     bajaj_model = models.CharField(max_length=50, default='Bajaj RE')
+    vehicle_type = models.ForeignKey(
+        VehicleType,
+        default='bajaj',
+        on_delete=models.PROTECT,
+        related_name='drivers',
+    )
+    vehicle_color = models.CharField(max_length=32, blank=True)
+    vehicle_production_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    profile_photo_url = models.URLField(max_length=1000, blank=True)
+    vehicle_photo_url = models.URLField(max_length=1000, blank=True)
     vehicle_photo = models.FileField(upload_to='vehicle_photos/', blank=True, null=True)
     kebele = models.CharField(max_length=50, blank=True, default='Kebele 01')
     fcm_token = models.TextField(blank=True, null=True)
@@ -122,8 +153,16 @@ class DriverProfile(models.Model):
     total_cancellations = models.IntegerField(default=0)
 
     # Financial Ledger (Driver Wallet & 10% Municipal Platform Commission)
-    wallet_balance_etb = models.FloatField(default=0.0)
-    total_commission_paid_etb = models.FloatField(default=0.0)
+    wallet_balance_etb = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
+    total_commission_paid_etb = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
 
     # Document approval status & Quality flagging
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
@@ -145,10 +184,15 @@ class DriverProfile(models.Model):
             self.flag_reason = None
         self.save()
 
-    def process_trip_completion(self, fare_amount_etb, commission_rate=0.10):
+    def process_trip_completion(self, fare_amount_etb, commission_rate=Decimal('0.10')):
         """Processes 10% municipal commission and updates driver net earnings."""
-        commission_etb = round(fare_amount_etb * commission_rate, 2)
-        net_driver_earnings = round(fare_amount_etb - commission_etb, 2)
+        fare = Decimal(str(fare_amount_etb))
+        commission = Decimal(str(commission_rate))
+        commission_etb = (fare * commission).quantize(
+            Decimal('0.01'),
+            rounding=ROUND_HALF_UP,
+        )
+        net_driver_earnings = (fare - commission_etb).quantize(Decimal('0.01'))
         self.wallet_balance_etb += net_driver_earnings
         self.total_commission_paid_etb += commission_etb
         self.total_trips_completed += 1
@@ -165,12 +209,16 @@ class DriverDocument(models.Model):
         ('driving_license', 'Driving Licence'),
         ('vehicle_libre', 'Vehicle Libre Ownership'),
         ('selfie', 'Driver Photo'),
+        ('profile_photo', 'Profile Photo'),
+        ('vehicle_photo', 'Vehicle Photo'),
     )
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     driver = models.ForeignKey(DriverProfile, on_delete=models.CASCADE, related_name='documents')
     doc_type = models.CharField(max_length=30, choices=DOC_TYPES)
     document_file = models.FileField(upload_to='driver_docs/')
+    document_url = models.URLField(max_length=1000, blank=True)
+    document_label = models.CharField(max_length=40, blank=True)
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

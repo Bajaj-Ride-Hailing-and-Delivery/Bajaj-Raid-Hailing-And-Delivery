@@ -72,6 +72,34 @@ class GISRoutingTests(APITestCase):
         self.assertEqual(response.data['routing_method'], 'dijkstra_road_network')
         self.assertGreaterEqual(response.data['fare_etb'], 30.0)
 
+    def test_selected_road_condition_is_reported_and_affects_fare(self):
+        request_data = {
+            'pickup_latitude': 10.3357,
+            'pickup_longitude': 37.7285,
+            'dropoff_latitude': 10.3420,
+            'dropoff_longitude': 37.7310,
+            'is_delivery': False,
+        }
+        good_response = self.client.post(
+            '/api/gis/estimate-fare/',
+            request_data,
+            format='json',
+        )
+        segment = RoadSegment.objects.get(name='Piassa -> Shewa Ber')
+        segment.condition_index = 'poor'
+        segment.save(update_fields=['condition_index'])
+
+        poor_response = self.client.post(
+            '/api/gis/estimate-fare/',
+            request_data,
+            format='json',
+        )
+
+        self.assertEqual(good_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(poor_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(poor_response.data['road_condition'], 'poor')
+        self.assertGreater(poor_response.data['fare_etb'], good_response.data['fare_etb'])
+
     def test_ai_route_optimizer_endpoint(self):
         response = self.client.post(
             '/api/gis/optimize-route/',

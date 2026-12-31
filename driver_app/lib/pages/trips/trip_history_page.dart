@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../providers/trips_provider.dart';
+import '../../services/api_service.dart';
 
 class TripsHistoryPage extends StatefulWidget {
   @override
@@ -10,12 +11,96 @@ class TripsHistoryPage extends StatefulWidget {
 }
 
 class _TripsHistoryPageState extends State<TripsHistoryPage> {
+  Future<void> _reportLostItem(Map<String, dynamic> trip) async {
+    final strings = AppLocalizations.of(context)!;
+    final descriptionController = TextEditingController();
+    var category = 'other';
+    final report = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(strings.reportLostItem),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(strings.lostItemPrivacyNote),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: category,
+                decoration: InputDecoration(labelText: strings.itemCategory),
+                items: [
+                  DropdownMenuItem(value: 'phone', child: Text(strings.phoneItem)),
+                  DropdownMenuItem(value: 'bag', child: Text(strings.bagItem)),
+                  DropdownMenuItem(
+                    value: 'document',
+                    child: Text(strings.documentItem),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text(strings.otherItem)),
+                ],
+                onChanged: (value) {
+                  if (value != null) setDialogState(() => category = value);
+                },
+              ),
+              TextField(
+                controller: descriptionController,
+                maxLength: 500,
+                maxLines: 3,
+                decoration: InputDecoration(labelText: strings.itemDescription),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(strings.cancelAction),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'category': category,
+                'description': descriptionController.text.trim(),
+              }),
+              child: Text(strings.confirm),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (report == null || !mounted) {
+      descriptionController.dispose();
+      return;
+    }
+
+    try {
+      final result = await ApiService.createLostAndFoundReport(
+        tripId: trip['id'].toString(),
+        category: report['category']!,
+        description: report['description']!,
+      );
+      final data = result['data'];
+      if (result['statusCode'] != 201) {
+        final message = data is Map ? data['error']?.toString() : null;
+        throw StateError(message ?? 'lost_found_report_failed');
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.lostItemSubmitted)),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      descriptionController.dispose();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    // Fetch the completed trips data when the widget is initialized
-    Future.microtask(() =>
-        Provider.of<TripProvider>(context, listen: false).getCompletedTrips());
+    Provider.of<TripProvider>(context, listen: false).getCompletedTrips();
   }
 
   @override
@@ -104,6 +189,17 @@ class _TripsHistoryPageState extends State<TripsHistoryPage> {
                                       ),
                                     ),
                                   ],
+                                ),
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton.icon(
+                                    onPressed: () => _reportLostItem(
+                                      Map<String, dynamic>.from(trip),
+                                    ),
+                                    icon: const Icon(Icons.inventory_2_outlined),
+                                    label: Text(strings.reportLostItem),
+                                  ),
                                 ),
                               ],
                             ),

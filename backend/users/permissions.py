@@ -13,6 +13,63 @@ class IsAdminRole(BasePermission):
         )
 
 
+def has_admin_permission(user, permission):
+    return bool(
+        user
+        and user.is_authenticated
+        and (
+            user.is_superuser
+            or (
+                getattr(user, 'role', None) == 'admin'
+                and user.has_perm(permission)
+            )
+        )
+    )
+
+
+class _AdminPermission(BasePermission):
+    permission = ''
+    message = 'You do not have permission to perform this administrative action.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        return has_admin_permission(user, self.permission)
+
+
+class CanViewReports(_AdminPermission):
+    permission = 'trips.view_reports'
+
+
+class CanViewOperationalData(_AdminPermission):
+    permission = 'trips.view_operational_data'
+
+
+class CanManageDriverFleet(_AdminPermission):
+    permission = 'trips.manage_driver_fleet'
+
+
+class CanManageFinancialSettings(_AdminPermission):
+    permission = 'trips.manage_financial_settings'
+
+
+class CanManageSafetyCases(_AdminPermission):
+    permission = 'trips.manage_safety_cases'
+
+
+class CanViewAuditLog(_AdminPermission):
+    permission = 'trips.view_audit_log'
+
+
+class CanViewRoutingData(_AdminPermission):
+    permission = 'trips.view_routing_data'
+
+
+class CanManageRoutingData(_AdminPermission):
+    permission = 'trips.manage_routing_data'
+
+
 class IsDriverRole(BasePermission):
     """
     Permission check: Allows access only to authenticated Driver users.
